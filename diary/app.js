@@ -1796,6 +1796,7 @@
       h("div.actions.abs-actions", null,
         left ? h("button.btn.primary.grow", { type: "button", on: { click: () => openSubs(a, x.date) } }, "שיבוץ מחליפים") : null,
         h("button.btn", { type: "button", class: left ? "" : "grow", on: { click: () => openSummary(a, x.date) } }, left ? "סיכום" : "סיכום שיבוצים"),
+        x.sickNote === undefined ? null : h("button.btn", { type: "button", on: { click: () => attachSickNote(x) } }, x.sickNote ? "קובץ נוסף" : "צירוף אישור"),
         h("button.icon-btn", { type: "button", "aria-label": "עריכה", title: "עריכה", on: { click: () => openEdit(a, x.date) } }, icon("pencil")),
         h("button.icon-btn.danger", { type: "button", "aria-label": "מחיקה", title: "מחיקה", on: { click: () => removeAbsence(a, x.date) } }, icon("trash"))));
   }
@@ -1851,6 +1852,30 @@
     if (a.sickNote === true) return h("span.note-badge.ok", null, "✓ אישור מחלה");
     if (a.sickNote === false) return h("span.note-badge.miss", null, "חסר אישור");
     return null;
+  }
+
+  /** The office attaches a sick note to a teacher's absence: the file goes to the teachers' folder in Drive, through the bot. */
+  function attachSickNote(x) {
+    const inp = h("input", { type: "file", accept: "image/*,application/pdf", hidden: true });
+    document.body.append(inp);
+    inp.addEventListener("change", async () => {
+      const f = inp.files[0]; inp.remove();
+      if (!f) return;
+      const mime = f.type || (/\.pdf$/i.test(f.name) ? "application/pdf" : "");
+      if (!["application/pdf", "image/jpeg", "image/png", "image/heic", "image/heif", "image/webp"].includes(mime)) { toast("אפשר לצרף תמונה או קובץ PDF", true); return; }
+      if (f.size > 7 * 1024 * 1024) { toast("הקובץ גדול מדי (עד 7MB)", true); return; }
+      toast("מעלה את האישור…");
+      try {
+        const headers = { "Content-Type": "application/octet-stream", "X-Teacher": encodeURIComponent(x.teacher), "X-Absence": String(x.id), "X-Mime": mime };
+        if (tg) headers["X-Tg-Init-Data"] = tg.initData;
+        const res = await fetch("/api/sicknote", { method: "POST", headers, credentials: "same-origin", body: f });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) { showLogin(); throw new Error("צריך להתחבר"); }
+        if (!res.ok) throw new Error(data.error || `שגיאה (${res.status})`);
+        absCache.clear(); toast("✓ האישור צורף"); loadAbsences();
+      } catch (err) { toast(err.message, true); }
+    });
+    inp.click();
   }
 
   function hourSelect(v) { return h("select", null, Array.from({ length: 10 }, (_, i) => h("option", { value: i + 1, selected: i + 1 === v }, i + 1))); }

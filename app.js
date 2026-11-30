@@ -207,9 +207,40 @@
   }
   const LOCKED = "את ההיעדרות הזאת כבר אי אפשר לשנות או לבטל מכאן. יש לפנות למזכירות או לרכז ההיעדרויות.";
   const LOCK_WHY = { past: "התאריך שלה כבר עבר.", subs: "כבר שובץ לה ממלא מקום.", office: "היא נרשמה במשרד." };
+  const oneDay = x => !x.to || x.to === x.from;
   function lockedModal(x) {
-    modal("יש לפנות למזכירות", `${LOCK_WHY[x.lock] || ""} ${LOCKED}`.trim(),
-      [["הבנתי", null, "primary"], ["כתיבת בקשה למשרד", () => showFix(x), ""]]);
+    const reasonOk = x.kind === "report" && x.lock === "subs" && oneDay(x);
+    modal("יש לפנות למזכירות", `${LOCK_WHY[x.lock] || ""} ${LOCKED}${reasonOk ? " אפשר לשנות כאן רק את הסיבה." : ""}`.trim(),
+      [["הבנתי", null, "primary"], ...(reasonOk ? [["שינוי סיבה", () => showReasonChange(x), ""]] : []), ["כתיבת בקשה למשרד", () => showFix(x), ""]]);
+  }
+  /** Only the reason (and note) of an absence that already has substitutes: the date and the hours never change here. */
+  function showReasonChange(x) {
+    const back = h("div.modal-back", { role: "presentation" });
+    const close = () => { back.remove(); document.removeEventListener("keydown", esc); };
+    const esc = e => { if (e.key === "Escape") close(); };
+    const sel = h("select.input", { "aria-label": "סיבה" }, ["מחלה", "מחלת ילד", "אחר"].map(r => h("option", { value: r, selected: r === x.reason }, r)));
+    const note = h("input.input", { value: x.note || "", maxlength: "300", placeholder: "הערה (לא חובה)", "aria-label": "הערה" });
+    const when = `${dayName(x.from)} ${dm(x.from)}, ${hoursText(x.fromHour, x.toHour)}`;
+    const box = h("div.modal", { role: "dialog", "aria-modal": "true", "aria-label": "שינוי סיבה" },
+      h("h3", null, "שינוי סיבה"),
+      h("p", null, `${when}. אפשר לשנות רק את הסיבה. התאריך והשעות לא ישתנו, והמחליפים שכבר שובצו יישארו.`),
+      h("div.field", null, h("label.label", null, "סיבה"), sel),
+      h("div.field", null, h("label.label", null, "הערה"), note),
+      h("div.modal-actions", null,
+        h("button.btn.primary", { type: "button", on: { click: () => {
+          const reason = sel.value, text = note.value.trim();
+          if (reason === x.reason && text === (x.note || "")) { close(); return; }
+          close();
+          sendInBackground({ kind: "change", row: x.row, absenceId: x.absenceId, label: "⏳ מעדכן סיבה…", item: { reason, note: text } },
+            { act: "reason", payload: { row: x.row, reason, note: text } }, () => call("reason", { row: x.row, reason, note: text }),
+            { label: "מעדכן את הסיבה", okText: "✓ הסיבה עודכנה", back: showHome });
+        } } }, "שמירה"),
+        h("button.btn", { type: "button", on: { click: close } }, "ביטול")));
+    back.append(box);
+    back.addEventListener("click", e => { if (e.target === back) close(); });
+    document.addEventListener("keydown", esc);
+    document.body.append(back);
+    sel.focus();
   }
 
   // ── saving in the background ─────────────────────────────────────────
@@ -531,6 +562,7 @@
       if (x.kind === "report") {
         actions.push(h("button.btn", { on: { click: () => x.lock ? lockedModal(x) : showForm(x) } }, "שינוי"));
         actions.push(h("button.btn.danger", { on: { click: () => x.lock ? lockedModal(x) : cancel(x) } }, "ביטול"));
+        if (x.lock === "subs" && oneDay(x)) actions.push(h("button.btn", { on: { click: () => showReasonChange(x) } }, "שינוי סיבה"));
       } else {
         actions.push(h("button.btn", { on: { click: () => showFix(x) } }, "בקשת תיקון"));
       }
@@ -1265,6 +1297,7 @@
       { id: "6", date: addDays(T, 2), hour: 5, classes: "ה2", subject: "הלכה", instead: "ברק דוד", type: "מילוי מקום" }] };
     if (action === "noteFile") return { ok: true, name: "ישראלי 3.11.png", mime: "image/png",
       data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" };
+    if (action === "reason") return { ok: true };
     if (action === "fix") return { ok: true, fix: { at: "15/11/2026 19:45", date: body.date, text: body.text, status: "חדש", answer: "" } };
     if (action === "report") return { ok: true, row: 99 };
     if (action === "oNoteFile") return demo("noteFile", body);
