@@ -211,8 +211,8 @@ h1 b, h1 strong, h1 .accent { font-weight: 700; background: linear-gradient(100d
   }
   .tabs.main .lg-glide.lg-press { scale: 1.16; box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1.5px rgba(255,255,255,.8), 0 16px 34px -12px rgba(20, 40, 100, .6); }
   .tabs.main .lg-glide.lg-drag { transition: width .35s var(--lg-spring), height .35s var(--lg-spring), opacity .2s, scale .3s var(--lg-spring); }
-  main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
-  .toast, .saver { bottom: calc(100px + env(safe-area-inset-bottom)); }
+  main { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
+  .toast, .saver { bottom: calc(72px + env(safe-area-inset-bottom)); }
 }
 /* computer: the main tabs in the header ride a glass pill too */
 @media (min-width: 761px) {
@@ -427,14 +427,14 @@ body { background: transparent; min-height: 100vh; min-height: 100dvh; }
 .sum-big { color: var(--accent) !important; }
 .sm-trend rect, .sm-dash rect { shape-rendering: geometricPrecision; }
 
-/* phone (מעקבית): the main bar docks to the very bottom edge so it covers less of the diary */
+/* phone (מעקבית and פארית): the main bar docks to the very bottom edge so it covers less of the diary */
 @media (max-width: 760px) {
-  main#main ~ .tabs.main, body > .tabs.main, #main > .tabs.main, .tabs.main:not(.top .tabs.main) {
+  .tabs.main {
     inset-inline: 0 !important; bottom: 0 !important; border-radius: 22px 22px 0 0 !important;
     padding: 4px 6px calc(2px + env(safe-area-inset-bottom)) !important;
   }
-  .tabs.main:not(.top .tabs.main) .tab { min-height: 46px; padding: 4px 2px 2px; }
-  .tabs.main:not(.top .tabs.main) .tab svg { width: 21px; height: 21px; }
+  .tabs.main .tab { min-height: 46px; padding: 4px 2px 2px; }
+  .tabs.main .tab svg { width: 21px; height: 21px; }
 }
 
 /* phone diaries: every entry (lesson, פרטני, שהייה, תפקיד, event) centred the same way */
