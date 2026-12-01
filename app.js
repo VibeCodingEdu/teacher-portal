@@ -52,6 +52,12 @@
     o = o.replace("יה", "טו").replace("יו", "טז");
     return o.length > 1 ? o.slice(0, -1) + "״" + o.slice(-1) : o + "׳";
   }
+  /** A slip's date: the Hebrew date leads ("ראשון, כ״א בחשוון – שני כ״ב"); the civil date goes small in the line below. */
+  function slipDate(x, d1, hp, range) {
+    if (!hp) return [`${dayName(x.from)}, `, h("span.num", null, d1.getDate()), ` ב${MONTHS[d1.getMonth()]}`, range ? ` – ${dayName(x.to)} ${dm(x.to)}` : ""];
+    const h2 = range ? heb(parseISO(x.to)) : null;
+    return [`${dayName(x.from)}, `, h("span.num", null, hp.day), ` ב${hp.month}`, range ? ` – ${dayName(x.to)} ${h2 ? h2.day : dm(x.to)}` : ""];
+  }
   function heb(d) {
     try {
       const p = new Intl.DateTimeFormat("he-u-ca-hebrew-nu-latn", { day: "numeric", month: "long", year: "numeric" }).formatToParts(d);
@@ -65,31 +71,30 @@
     const t = $("#toast"); t.textContent = msg; t.className = "toast" + (bad ? " bad" : "");
     clearTimeout(toastT); toastT = setTimeout(() => t.classList.add("hidden"), bad ? 6000 : 3200);
   }
-  // ── the look: follow the system, or light, or dark (one icon button, shared with "היומן שלי") ──
-  const THEME_LABEL = { auto: "מצב תצוגה: לפי המערכת", light: "מצב תצוגה: בהיר", dark: "מצב תצוגה: כהה" };
-  const THEME_PATH = {
-    auto: '<rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/>',
-    light: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
-    dark: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
-  };
+  // ── the look: light or dark. The first visit follows the phone; the button switches between the two ──
+  const THEME_LABEL = { light: "מצב בהיר (לחיצה: כהה)", dark: "מצב כהה (לחיצה: בהיר)" };
+  const THEME_PATH = { light: '<circle class="f" cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>', dark: '<path class="f" d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/><path d="M17 3.4v2.8M15.6 4.8h2.8"/>' };
+  const sysDark = () => !!(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
   function themeMode() { try { const t = localStorage.getItem("diaryTheme"); return t === "light" || t === "dark" ? t : "auto"; } catch (e) { return "auto"; } }
+  const shownTheme = mode => mode === "light" || mode === "dark" ? mode : (sysDark() ? "dark" : "light");
+  function themeIcon(btn, shown) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.innerHTML = THEME_PATH[shown];
+    btn.replaceChildren(svg); btn.setAttribute("aria-label", THEME_LABEL[shown]); btn.title = THEME_LABEL[shown];
+  }
   function applyTheme(mode) {
     const root = document.documentElement;
     if (mode === "light" || mode === "dark") root.dataset.theme = mode; else delete root.dataset.theme;
     const btn = $("#themeBtn");
-    if (btn) {
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.innerHTML = THEME_PATH[mode];
-      btn.replaceChildren(svg); btn.setAttribute("aria-label", THEME_LABEL[mode]); btn.title = THEME_LABEL[mode];
-    }
+    if (btn) themeIcon(btn, shownTheme(mode));
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", getComputedStyle(document.body).backgroundColor);
     const fr = document.querySelector("iframe.dy-frame");       // the embedded diary follows at once
     if (fr && fr.contentWindow) { try { fr.contentWindow.postMessage({ theme: mode }, location.origin); } catch (e) { /* not ready */ } }
   }
   $("#themeBtn").addEventListener("click", () => {
-    const order = ["auto", "light", "dark"], next = order[(order.indexOf(themeMode()) + 1) % 3];
-    try { next === "auto" ? localStorage.removeItem("diaryTheme") : localStorage.setItem("diaryTheme", next); } catch (e) { /* private mode */ }
+    const next = shownTheme(themeMode()) === "dark" ? "light" : "dark";
+    try { localStorage.setItem("diaryTheme", next); } catch (e) { /* private mode */ }
     applyTheme(next);
   });
   if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(themeMode()));
@@ -309,12 +314,11 @@
     return list;
   }
   function pendingCard(x) {
-    const d1 = parseISO(x.from), range = x.to && x.to !== x.from;
+    const d1 = parseISO(x.from), range = x.to && x.to !== x.from, hp = heb(d1);
     return h("div.slip.pending", null,
       x.display ? h("div.slip-who", null, x.display) : null,
       h("div.slip-top", null,
-        h("div.slip-date", null, `${dayName(x.from)}, `, h("span.num", null, d1.getDate()), ` ב${MONTHS[d1.getMonth()]}`,
-          range ? ` – ${dayName(x.to)} ${dm(x.to)}` : ""),
+        h("div.slip-date", null, ...slipDate(x, d1, hp, range)),
         h("span.tag.wait", null, x.pending)),
       h("div.slip-meta", null, h("span", null, hoursText(x.fromHour, x.toHour)), h("span", null, x.reason)));
   }
@@ -598,11 +602,10 @@
     const myFix = fixes.find(f => f.date === x.from && f.status !== "טופל");
     return h("div.slip", { class: closed ? "closed" : "" },
       h("div.slip-top", null,
-        h("div.slip-date", null, `${dayName(x.from)}, `, h("span.num", null, d1.getDate()), ` ב${MONTHS[d1.getMonth()]}`,
-          range ? ` – ${dayName(x.to)} ${dm(x.to)}` : ""),
+        h("div.slip-date", null, ...slipDate(x, d1, hp, range)),
         h("span.tag", { class: tone }, label),
         h("span.src", null, x.source === "המשרד" || x.kind === "office" ? "עודכן במשרד" : "עדכנת")),
-      h("div.slip-meta", null, hp ? h("span", null, `${hp.day} ב${hp.month}`) : null,
+      h("div.slip-meta", null, hp ? h("span.civil", null, `${d1.getDate()} ב${MONTHS[d1.getMonth()]}${range ? ` – ${dm(x.to)}` : ""}`) : null,
         h("span", null, hoursText(x.fromHour, x.toHour)), h("span", null, x.reason)),
       x.note ? h("div.slip-note", null, x.note) : null,
       closed ? null : steps(x),
@@ -1130,11 +1133,10 @@
     return h("div.slip", { class: closed ? "closed" : "" },
       h("div.slip-who", null, x.display || x.teacher),
       h("div.slip-top", null,
-        h("div.slip-date", null, `${dayName(x.from)}, `, h("span.num", null, d1.getDate()), ` ב${MONTHS[d1.getMonth()]}`,
-          range ? ` – ${dayName(x.to)} ${dm(x.to)}` : ""),
+        h("div.slip-date", null, ...slipDate(x, d1, hp, range)),
         h("span.tag", { class: tone }, label),
         h("span.src", null, x.source === "המשרד" || x.kind === "office" ? "עודכן במשרד" : "דווח על ידי המורה")),
-      h("div.slip-meta", null, hp ? h("span", null, `${hp.day} ב${hp.month}`) : null,
+      h("div.slip-meta", null, hp ? h("span.civil", null, `${d1.getDate()} ב${MONTHS[d1.getMonth()]}${range ? ` – ${dm(x.to)}` : ""}`) : null,
         h("span", null, hoursText(x.fromHour, x.toHour)), h("span", null, x.reason)),
       x.note ? h("div.slip-note", null, x.note) : null,
       x.subs ? h("div.slip-badges", null, needsSubs(x, staff.today || todayISO())

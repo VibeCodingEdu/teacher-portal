@@ -333,3 +333,112 @@ body { background: transparent; min-height: 100vh; min-height: 100dvh; }
   :root:not([data-theme="light"]) { --paper: var(--lg-base-1); --sheet: var(--lg-glass-1); --surface: var(--lg-glass-1); --on-accent: #fff; }
 }
 :root[data-theme="dark"] { --paper: var(--lg-base-1); --sheet: var(--lg-glass-1); --surface: var(--lg-glass-1); --on-accent: #fff; }
+
+/* ══ round 2 (Mendy's notes, 1.12) ══════════════════════════════════════════ */
+
+/* the side sheet (lesson report and the like): nearly solid glass, so the student list reads clearly */
+.sheet {
+  background: linear-gradient(165deg, rgba(255,255,255,.96), rgba(240,245,255,.93)) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset 1px 0 0 rgba(255,255,255,.9), -30px 0 70px -30px rgba(20, 40, 100, .45) !important;
+}
+.backdrop { background: rgba(10, 20, 50, .3); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sheet { background: linear-gradient(165deg, rgba(16, 26, 56, .97), rgba(10, 18, 42, .95)) !important; } }
+:root[data-theme="dark"] .sheet { background: linear-gradient(165deg, rgba(16, 26, 56, .97), rgba(10, 18, 42, .95)) !important; }
+/* its actions (save, reset) sit right under the title, beside the ✕, not at the far bottom */
+.sheet > .sh-head { order: 0; border-bottom: 0; }
+.sheet > .sh-foot { order: 1; border-top: 0; border-bottom: 1px solid var(--line); background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0 20px 12px; }
+.sheet > .sh-body { order: 2; }
+.sh-foot .btn.primary { min-height: 42px; padding: 0 26px; font-size: 1rem; font-weight: 700; }
+.sh-foot .btn.primary:disabled { opacity: .45; box-shadow: none; }
+.sh-head .close { border-radius: 50%; }
+/* each student: a clear row */
+.stu { padding: 10px 6px; border-top: 1px solid var(--line) !important; }
+.stu-name { font-weight: 600; color: var(--ink); }
+.stu.changed { background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 12px; }
+.stu .chip { background: rgba(255,255,255,.75); box-shadow: inset 0 1px 0 #fff, 0 0 0 1px var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--ink-2); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .stu .chip { background: rgba(255,255,255,.07); box-shadow: 0 0 0 1px var(--line); } }
+:root[data-theme="dark"] .stu .chip { background: rgba(255,255,255,.07); box-shadow: 0 0 0 1px var(--line); }
+
+/* dates, pickers, selects: glass fields */
+:is(.dp-btn, .field select, .field input[type=text], .field textarea, .stu-note input, .smx-sel, select.sel, .abs-panel select, .fills-top select) {
+  background-color: rgba(255,255,255,.62) !important; border: 0 !important; border-radius: 14px !important;
+  box-shadow: inset 0 1px 2px rgba(15, 27, 51, .1), 0 0 0 1px var(--lg-rim-2), 0 1px 0 rgba(255,255,255,.8);
+  color: var(--ink); min-height: 40px;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+:is(.dp-btn, .field select, .field input[type=text], .field textarea, .stu-note input, .smx-sel, .abs-panel select, .fills-top select):focus { outline: none; box-shadow: inset 0 1px 2px rgba(15, 27, 51, .1), 0 0 0 2px var(--accent); }
+.dp-btn svg { color: var(--accent); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.dp-btn, .field select, .field input[type=text], .field textarea, .stu-note input, .smx-sel, .abs-panel select, .fills-top select) { background-color: rgba(255,255,255,.07) !important; } }
+:root[data-theme="dark"] :is(.dp-btn, .field select, .field input[type=text], .field textarea, .stu-note input, .smx-sel, .abs-panel select, .fills-top select) { background-color: rgba(255,255,255,.07) !important; }
+.abs-panel.open { background: linear-gradient(135deg, var(--lg-glass-1), var(--lg-glass-2)); border-radius: 24px; padding: 14px 16px; box-shadow: inset 0 1px 0 var(--lg-shine), var(--lg-drop); }
+.abs-panel label, .field > label, .field .label { font-size: .8rem; font-weight: 600; color: var(--muted); }
+
+/* Hebrew dates lead: the big number is the Hebrew day, the civil date small beside */
+.gh-num { font-size: 1.55rem; }
+.gh-heb { font-size: .72rem; }
+.dc-civil { font-size: .72em; opacity: .7; font-weight: 500; margin-inline-start: 2px; }
+.wt-heb bdi { unicode-bidi: isolate; }
+
+/* the teacher's name in the header: a small glass pill */
+.who { flex: none; }
+.who > span:first-child, #who:not(:has(span)) {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 10px; border-radius: 999px;
+  background: rgba(255,255,255,.5); box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 0 0 1px var(--lg-rim-2);
+  color: var(--ink); font-weight: 600; font-size: .82rem;
+}
+.who > span:first-child::before, #who:not(:has(span))::before {
+  content: ""; width: 16px; height: 16px; flex: none; background: var(--accent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='3.8'/%3E%3Cpath d='M4.5 20.5c.7-4 3.6-6.2 7.5-6.2s6.8 2.2 7.5 6.2'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='3.8'/%3E%3Cpath d='M4.5 20.5c.7-4 3.6-6.2 7.5-6.2s6.8 2.2 7.5 6.2'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+#who:empty { display: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.who > span:first-child, #who:not(:has(span))) { background: rgba(255,255,255,.08); } }
+:root[data-theme="dark"] :is(.who > span:first-child, #who:not(:has(span))) { background: rgba(255,255,255,.08); }
+/* the light/dark button: sun or moon, its body softly filled */
+#themeBtn svg { width: 20px; height: 20px; stroke-width: 1.9; }
+#themeBtn svg .f { fill: currentColor; stroke: none; opacity: .22; }
+#themeBtn { color: var(--accent); }
+#themeBtn:active svg { transform: rotate(-25deg) scale(.9); }
+#themeBtn svg { transition: transform .5s var(--lg-bounce); }
+
+/* the report legend (דוח הוזן / ממתין / עוד לא התקיים): a readable glass pill */
+.legend { padding: 6px 14px; border-radius: 999px; color: var(--ink-2) !important; font-weight: 500;
+  background: rgba(255,255,255,.55); box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 0 0 1px var(--lg-rim-2); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .legend { background: rgba(255,255,255,.08); } }
+:root[data-theme="dark"] .legend { background: rgba(255,255,255,.08); }
+
+/* dashboards (מבט על, תמונת מצב): glass cards, soft gradient bars */
+:is(.sm-card, .sm-stats .stat, .sum-card) {
+  background: radial-gradient(420px circle at var(--mx, 20%) var(--my, -10%), var(--lg-sheen), transparent 45%), linear-gradient(135deg, var(--lg-glass-1), var(--lg-glass-2));
+  -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur);
+  border: 0; border-radius: 24px;
+  box-shadow: inset 0 1px 0 var(--lg-shine), 0 0 0 1px var(--lg-rim-2), var(--lg-drop);
+}
+.sm-stats .stat { border-radius: 20px; padding: 14px 8px; }
+.sm-stats .stat b { font-weight: 800; letter-spacing: -0.03em; }
+.sm-card h3 { font-weight: 700; letter-spacing: -0.01em; }
+.sm-bar .sb-t, .sum-bar { background: color-mix(in srgb, var(--ink) 7%, transparent); border-radius: 99px; }
+.sm-bar .sb-t i, .sum-bar span { background: linear-gradient(90deg, #22b8ee, #3b82f6 60%, #6366f1); border-radius: 99px; box-shadow: 0 2px 8px -2px rgba(59, 130, 246, .6); }
+.sm-heat .hc { border-radius: 9px; }
+.sm-legend i, .sm-evs i { border-radius: 50%; }
+.sm-table th, .sum-table th { border-bottom: 1px solid var(--line) !important; color: var(--muted); }
+.sm-table tbody tr[tabindex]:hover, .sm-table tr.open { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.sum-big { color: var(--accent) !important; }
+.sm-trend rect, .sm-dash rect { shape-rendering: geometricPrecision; }
+
+/* phone (מעקבית): the main bar docks to the very bottom edge so it covers less of the diary */
+@media (max-width: 760px) {
+  main#main ~ .tabs.main, body > .tabs.main, #main > .tabs.main, .tabs.main:not(.top .tabs.main) {
+    inset-inline: 0 !important; bottom: 0 !important; border-radius: 22px 22px 0 0 !important;
+    padding: 4px 6px calc(2px + env(safe-area-inset-bottom)) !important;
+  }
+  .tabs.main:not(.top .tabs.main) .tab { min-height: 46px; padding: 4px 2px 2px; }
+  .tabs.main:not(.top .tabs.main) .tab svg { width: 21px; height: 21px; }
+}
+
+/* phone diaries: every entry (lesson, פרטני, שהייה, תפקיד, event) centred the same way */
+@media (max-width: 760px) {
+  .g-cell .slot, .tt-grid .slot { align-items: center; text-align: center; }
+  .g-cell .slot .s-title, .g-cell .slot .s-sub, .tt-grid .slot .s-title, .tt-grid .slot .s-sub { justify-content: center; text-align: center; }
+}

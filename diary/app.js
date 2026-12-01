@@ -238,23 +238,30 @@
   /** Put children in an element; empty ones (null / false) are skipped, never shown as "null". */
   function put(el, ...kids) { el.replaceChildren(...kids.flat().filter(k => k !== null && k !== undefined && k !== false)); return el; }
 
-  // ── look: follow the system, or light, or dark (one icon button) ────────
-  const THEME_LABEL = { auto: "מצב תצוגה: לפי המערכת", light: "מצב תצוגה: בהיר", dark: "מצב תצוגה: כהה" };
-  const THEME_ICON = { auto: "auto", light: "sun", dark: "moon" };
+  // ── the look: light or dark. The first visit follows the phone; the button switches between the two ──
+  const THEME_LABEL = { light: "מצב בהיר (לחיצה: כהה)", dark: "מצב כהה (לחיצה: בהיר)" };
+  const THEME_PATH = { light: '<circle class="f" cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>', dark: '<path class="f" d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/><path d="M17 3.4v2.8M15.6 4.8h2.8"/>' };
+  const sysDark = () => !!(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
   function themeMode() { try { const t = localStorage.getItem("diaryTheme"); return t === "light" || t === "dark" ? t : "auto"; } catch (e) { return "auto"; } }
+  const shownTheme = mode => mode === "light" || mode === "dark" ? mode : ((tg && tg.colorScheme ? tg.colorScheme === "dark" : sysDark()) ? "dark" : "light");
+  function themeIcon(btn, shown) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.innerHTML = THEME_PATH[shown];
+    btn.replaceChildren(svg); btn.setAttribute("aria-label", THEME_LABEL[shown]); btn.title = THEME_LABEL[shown];
+  }
   function applyTheme(mode) {
     const root = document.documentElement;
     if (mode === "light" || mode === "dark") root.dataset.theme = mode;
     else if (tg && tg.colorScheme) root.dataset.theme = tg.colorScheme === "dark" ? "dark" : "light";
     else delete root.dataset.theme;
     const btn = $("#themeBtn");
-    if (btn) { put(btn, icon(THEME_ICON[mode])); btn.setAttribute("aria-label", THEME_LABEL[mode]); btn.title = THEME_LABEL[mode]; }
+    if (btn) themeIcon(btn, shownTheme(mode));
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", getComputedStyle(document.body).backgroundColor);
   }
   $("#themeBtn").addEventListener("click", () => {
-    const order = ["auto", "light", "dark"], next = order[(order.indexOf(themeMode()) + 1) % 3];
-    try { next === "auto" ? localStorage.removeItem("diaryTheme") : localStorage.setItem("diaryTheme", next); } catch (e) { /* private mode */ }
+    const next = shownTheme(themeMode()) === "dark" ? "light" : "dark";
+    try { localStorage.setItem("diaryTheme", next); } catch (e) { /* private mode */ }
     applyTheme(next);
   });
   if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(themeMode()));
@@ -277,6 +284,8 @@
     out = out.replace("יה", "טו").replace("יו", "טז");
     return out.length > 1 ? out.slice(0, -1) + "״" + out.slice(-1) : out + "׳";
   }
+  /** A day chip: "שלישי כ״א" with the civil date small beside it. */
+  const dayChipLabel = iso => { const x = hebParts(parseISO(iso)); return x ? [`${dayName(iso)} ${x.day} `, h("small.dc-civil", null, dm(iso))] : [`${dayName(iso)} ${dm(iso)}`]; };
   const hebParts = d => {
     try {
       const p = new Intl.DateTimeFormat("he-u-ca-hebrew-nu-latn", { day: "numeric", month: "long", year: "numeric" }).formatToParts(d);
@@ -369,9 +378,10 @@
   const sm = { form: null, picked: new Set(), div: "", from: "", to: "", custom: false, data: null, notes: null,
     off: new Set(), f: { c: "", m: "", u: "" }, onlyUnj: false, onlyFlag: false, pct: 10, open: null };
   try { const p = Number(localStorage.getItem("sumPct")); if (p >= 1 && p <= 100) sm.pct = p; } catch (e) { /* no storage */ }
-  const T_COLOR = { "חיסור": "#c23b3b", "איחור": "#e0812b", "הפרעה": "#7a56c8", "חיזוק חיובי": "#1f9d6b", "אחר": "#8a94a0",
-    "אי הבאת ציוד": "#b59a1a", "אי הכנת ש.ב": "#4a6fe0", "יציאה לפעילות בית-ספרית": "#2c9aa8" };
-  const T_FALLBACK = ["#a05a8c", "#5a8f3d", "#3d7fa0", "#a0813d"];
+  // Liquid Glass palette: blues and violets for the ordinary, orange/rose only for what needs attention
+  const T_COLOR = { "חיסור": "#ef3d4f", "איחור": "#ff8a1c", "הפרעה": "#8b7cf6", "חיזוק חיובי": "#14b8a6", "אחר": "#94a3b8",
+    "אי הבאת ציוד": "#f5b10b", "אי הכנת ש.ב": "#3b82f6", "יציאה לפעילות בית-ספרית": "#22b8ee" };
+  const T_FALLBACK = ["#f0609e", "#4f46e5", "#0ea5e9", "#a78bfa"];
   const T_GOOD = new Set(["חיזוק חיובי", "יציאה לפעילות בית-ספרית"]);   // events that are not a problem
   const tColor = t => T_COLOR[t] || T_FALLBACK[[...t].reduce((a, c) => a + c.charCodeAt(0), 0) % T_FALLBACK.length];
   const SVGNS = "http://www.w3.org/2000/svg";
@@ -794,8 +804,8 @@
 
   // ── מבט על: a dashboard of absences and covered lessons (the whole school) ─────────────────
   const db = { range: "year", from: "", to: "", data: null, seq: 0, f: { t: "", r: "", c: "", m: "", w: "" }, all: false };
-  const R_COLOR = { "מחלה": "#c23b3b", "מחלת ילד": "#e0812b", "אחר": "#8a94a0", "הצהרה": "#7a56c8", "הרצאה": "#2c9aa8", "חופשה": "#1f9d6b" };
-  const R_FALL = ["#a05a8c", "#5a8f3d", "#3d7fa0", "#a0813d", "#b59a1a", "#4a6fe0"];
+  const R_COLOR = { "מחלה": "#3b82f6", "מחלת ילד": "#22b8ee", "אחר": "#94a3b8", "הצהרה": "#8b7cf6", "הרצאה": "#14b8a6", "חופשה": "#ff8a1c" };
+  const R_FALL = ["#f0609e", "#4f46e5", "#f5b10b", "#0ea5e9", "#a78bfa", "#2dd4bf"];
   const rColor = r => R_COLOR[r] || R_FALL[[...r].reduce((a, c) => a + c.charCodeAt(0), 0) % R_FALL.length];
 
   function dashRange(k) {
@@ -867,8 +877,8 @@
     const miss = dd.filter(x => x.k === false).length;
     const stat = (n, t, c) => h("div.stat", null, h("b", { style: c ? `color:${c}` : "" }, n), h("span", null, t));
     const stats = h("div.sm-stats", null, stat(dd.length, "ימי היעדרות"), stat(new Set(dd.map(x => x.t)).size, "מורים נעדרו"),
-      stat(nLes, "שיעורים בלי המורה"), stat(`${pct}%`, `כיסוי (${nFil} מולאו)`, pct >= 90 ? "#1f9d6b" : pct >= 70 ? "#e0812b" : "#c23b3b"),
-      stat(ff.length, "שעות מילוי מקום"), miss ? stat(miss, "בלי אישור מחלה", "#c23b3b") : null);
+      stat(nLes, "שיעורים בלי המורה"), stat(`${pct}%`, `כיסוי (${nFil} מולאו)`, pct >= 90 ? "#14b8a6" : pct >= 70 ? "#ff8a1c" : "#ef3d4f"),
+      stat(ff.length, "שעות מילוי מקום"), miss ? stat(miss, "בלי אישור מחלה", "#ef3d4f") : null);
 
     // reasons: donut
     const rs = new Map(); dd.forEach(x => rs.set(x.r, (rs.get(x.r) || 0) + 1));
@@ -1032,10 +1042,14 @@
       const a = parseISO(days[0].date), b = parseISO(days[days.length - 1].date);
       const month = a.getMonth() === b.getMonth() ? MONTHS[a.getMonth()] : `${MONTHS[a.getMonth()]}–${MONTHS[b.getMonth()]}`;
       const ha = hebParts(a), hb = hebParts(b);
-      const heb = ha && hb ? (ha.month === hb.month ? `${ha.day}–${hb.day} ב${ha.month} ${hb.year}` : `${ha.day} ב${ha.month} – ${hb.day} ב${hb.month} ${hb.year}`) : "";
-      $("#weekTitle").replaceChildren(
-        h("span.wt-main", null, `${month} `, h("bdi.wt-days", { dir: "ltr" }, `${a.getDate()}–${b.getDate()}`)),
-        heb ? h("span.wt-heb", null, heb) : null);
+      // the Hebrew date leads; the civil one sits beside it, small
+      const civil = `${month} ${a.getDate()}–${b.getDate()}`;
+      $("#weekTitle").replaceChildren(...(ha && hb
+        ? [h("span.wt-main", null, ha.month === hb.month
+              ? [h("span.wt-days", null, `${ha.day}–${hb.day}`), ` ב${ha.month}`]
+              : [h("span.wt-days", null, ha.day), ` ב${ha.month} – `, h("span.wt-days", null, hb.day), ` ב${hb.month}`]),
+           h("span.wt-heb", null, `${hb.year} · `, h("bdi", { dir: "rtl" }, civil))]
+        : [h("span.wt-main", null, `${month} `, h("bdi.wt-days", { dir: "ltr" }, `${a.getDate()}–${b.getDate()}`))]));
     }
     const today = todayISO();
     if (!state.selDay || !days.some(d => d.date === state.selDay)) {
@@ -1045,7 +1059,7 @@
     $("#dayChips").replaceChildren(...days.map(d => h("button.day-chip", {
       class: (d.date === state.selDay ? "active" : "") + (d.date === today ? " today" : ""),
       on: { click: () => { state.selDay = d.date; renderWeek(); } },
-    }, `${dayName(d.date)} ${dm(d.date)}`)));
+    }, ...dayChipLabel(d.date))));
 
     requestAnimationFrame(() => { const a = $("#dayChips .active"); if (a) a.scrollIntoView({ inline: "center", block: "nearest" }); });
     const hours = [...new Set(days.flatMap(d => d.hours.filter(x => x.items.length).map(x => x.hour)))].sort((a, b) => a - b);
@@ -1055,8 +1069,8 @@
       const hp = hebParts(parseISO(d.date));
       kids.push(h("div.g-head", { class: (d.date === today ? "today" : "") + (d.date === state.selDay ? " sel" : "") },
         h("span.gh-day", null, dayName(d.date)),
-        h("span.gh-num", null, parseISO(d.date).getDate()),
-        hp ? h("span.gh-heb", null, `${hp.day} ${hp.month}`) : null));
+        h("span.gh-num", null, hp ? hp.day : parseISO(d.date).getDate()),
+        h("span.gh-heb", null, hp ? `${hp.month} · ${dm(d.date)}` : dm(d.date))));
     }
     if (!hours.length) {
       grid.replaceChildren(...kids, h("div.empty-state", null, "אין שיעורים בשבוע הזה"));
@@ -1750,7 +1764,7 @@
     $("#ttDayChips").replaceChildren(...days.map(d => h("button.day-chip", {
       class: (d.date === tt.day ? "active" : "") + (d.date === today ? " today" : ""),
       on: { click: () => { tt.day = d.date; renderFree(); } },
-    }, `${dayName(d.date)} ${dm(d.date)}`)));
+    }, ...dayChipLabel(d.date))));
     $("#ttDayChips").style.display = "flex";
     if (dayObj.vacation) { grid.replaceChildren(h("div.tt-inline", null, h("div.empty-state", null, `${dayObj.vacation}: אין לימודים`))); return; }
     const groups = { free: [], private: [], edge: [], busy: [], absent: [], off: [] };
@@ -1830,7 +1844,7 @@
     $("#ttDayChips").replaceChildren(...days.map(d => h("button.day-chip", {
       class: (d.date === tt.day ? "active" : "") + (d.date === today ? " today" : ""),
       on: { click: () => { tt.day = d.date; renderTT(); } },
-    }, `${dayName(d.date)} ${dm(d.date)}`)));
+    }, ...dayChipLabel(d.date))));
     requestAnimationFrame(() => {  // center the chosen day without scrolling the page
       const c = $("#ttDayChips"), a = $("#ttDayChips .active");
       if (a) c.scrollLeft = a.offsetLeft - c.clientWidth / 2 + a.offsetWidth / 2;
@@ -1845,8 +1859,8 @@
       const hp = hebParts(parseISO(d.date));
       kids.push(h("div.g-head", { class: (d.date === today ? "today" : "") + (d.date === tt.day ? " sel" : "") },
         h("span.gh-day", null, dayName(d.date)),
-        h("span.gh-num", null, parseISO(d.date).getDate()),
-        hp ? h("span.gh-heb", null, `${hp.day} ${hp.month}`) : null));
+        h("span.gh-num", null, hp ? hp.day : parseISO(d.date).getDate()),
+        h("span.gh-heb", null, hp ? `${hp.month} · ${dm(d.date)}` : dm(d.date))));
     }
     if (!hours.length) {
       grid.replaceChildren(...kids, h("div.empty-state", null, tt.mode === "teacher" ? "אין שיעורים למורה הזה בשבוע הזה" : "אין שיעורים לכיתה הזאת בשבוע הזה"));
@@ -1919,8 +1933,10 @@
   function absTitle() {
     const d = parseISO(ab.from), hp = hebParts(d);
     if (ab.mode === "day") {
-      return [h("span.wt-main", null, `${dayName(ab.from)}, `, h("span.wt-days", null, `${d.getDate()} ב${MONTHS[d.getMonth()]}`)),
-        hp ? h("span.wt-heb", null, `${hp.day} ב${hp.month} ${hp.year}`) : null];
+      return hp
+        ? [h("span.wt-main", null, `${dayName(ab.from)}, `, h("span.wt-days", null, hp.day), ` ב${hp.month}`),
+           h("span.wt-heb", null, `${d.getDate()} ב${MONTHS[d.getMonth()]} ${d.getFullYear()}`)]
+        : [h("span.wt-main", null, `${dayName(ab.from)}, `, h("span.wt-days", null, `${d.getDate()} ב${MONTHS[d.getMonth()]}`))];
     }
     if (ab.mode === "month") return [h("span.wt-main", null, `${MONTHS[d.getMonth()]} `, h("span.wt-days", null, d.getFullYear()))];
     return [h("span.wt-main", null, ab.mode === "week" ? "שבוע " : "", h("span.wt-days", null, `${dm(ab.from)} – ${dm(ab.to)}`))];
