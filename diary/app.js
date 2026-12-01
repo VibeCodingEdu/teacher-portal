@@ -184,6 +184,7 @@
       const b = opts.body, op = { add: "noteAdd", set: "noteSet", delete: "noteDelete" }[b.op];
       return dyCall(op, { url: b.url, pupil: b.pupil, draft: b.draft, id: b.id, changes: b.changes });
     }
+    if (u.pathname === "/api/notices") return dyCall("notices", {});
     if (u.pathname === "/api/summary/options") return dyCall("sumOptions", {});
     if (u.pathname === "/api/summary") {
       const b = opts.body;
@@ -2439,9 +2440,57 @@
       [h("div.grow"), dl]);
   }
 
+  // ── notices: today's yard duty, and lessons whose teacher is absent with no substitute ──
+  const NT = { host: null, dismissed: new Set(), data: null };
+  const ntStore = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  function ntPaint() {
+    const r = NT.data; if (!r) return;
+    if (!NT.host) { NT.host = h("div.nt-host", { role: "region", "aria-label": "הודעות להיום" }); document.body.append(NT.host); }
+    const cards = [];
+    // duty: still ahead (or on now), shown at every opening until it is over
+    const duty = (r.duty || []).filter(x => x.to > r.now);
+    if (duty.length && !NT.dismissed.has("duty")) {
+      cards.push(h("div.nt-card.duty", { role: "status" },
+        h("div.nt-ico", { "aria-hidden": "true" }, "🔔"),
+        h("div.nt-body", null,
+          h("b", null, duty.length > 1 ? "היום אתה תורן חצר" : "היום אתה תורן חצר"),
+          duty.map(x => h("p", null, h("bdi", { dir: "ltr" }, `${x.from}–${x.to}`), x.place ? ` · ${x.place}` : "", x.with && x.with.length ? ` · עם ${x.with.join(" ו")}` : "",
+            x.from <= r.now ? " · עכשיו" : ""))),
+        h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add("duty"); ntPaint(); } } }, "הבנתי")));
+    }
+    const gaps = r.gaps || [], gk = gaps.map(g => `${g.teacher}:${g.hour}`).join("|");
+    if (gaps.length && !NT.dismissed.has("gaps:" + gk)) {
+      cards.push(h("div.nt-card.gap", { role: "alert" },
+        h("div.nt-ico", { "aria-hidden": "true" }, "⚠️"),
+        h("div.nt-body", null,
+          h("b", null, gaps.length === 1 ? "שעה אחת בלי מחליף" : `${gaps.length} שעות בלי מחליף`),
+          gaps.map(g => h("p", null, `${g.teacher} נעדר · שעה ${g.hour}`, g.at ? [" (", h("bdi", { dir: "ltr" }, g.at), ")"] : "", g.lesson ? ` · ${g.lesson}` : ""))),
+        h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add("gaps:" + gk); ntPaint(); } } }, "הבנתי")));
+    }
+    NT.host.replaceChildren(...cards);
+  }
+  async function ntCheck() {
+    try {
+      const r = await api("/api/notices");
+      if (r && (r.duty || r.gaps)) { NT.data = r; ntPaint(); }
+    } catch (e) { /* not connected yet, or offline: the page works without it */ }
+  }
+  function startNotices() {
+    ntCheck();
+    setInterval(() => { if (!document.hidden) ntCheck(); }, 120000);
+    document.addEventListener("visibilitychange", () => {   // opened again from the home screen: remind again
+      if (document.hidden) return;
+      const t = Date.now(), last = +ntStore.get("ntLast") || 0;
+      if (t - last > 180000) { NT.dismissed.delete("duty"); ntCheck(); }
+      ntStore.set("ntLast", String(t));
+    });
+    ntStore.set("ntLast", String(Date.now()));
+  }
+
   // ── start ───────────────────────────────────────────────────────────
   async function start() {
     $("#app").classList.remove("hidden");
+    startNotices();
     loadWeek();
     dyInit();
   }

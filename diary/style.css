@@ -1149,3 +1149,17 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
 .sm-table td.dbar { min-width: 90px; width: 22%; }
 .sm-table td.dbar .sb-t { display: block; background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 6px; height: 10px; overflow: hidden; }
 .sm-table td.dbar .sb-t i { display: block; height: 100%; background: var(--accent); border-radius: 6px; }
+
+/* ── notices: a small clear glass card (yard duty, uncovered lessons) ── */
+.nt-host { position: fixed; inset-inline: 0; top: max(.6rem, env(safe-area-inset-top, 0px)); z-index: 60; display: grid; gap: .5rem; justify-items: center; padding-inline: .75rem; pointer-events: none; }
+.nt-card { pointer-events: auto; width: min(26rem, 100%); display: flex; gap: .7rem; align-items: flex-start; padding: .8rem .9rem; border-radius: 16px; color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 72%, transparent); -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); box-shadow: 0 8px 28px rgba(16, 24, 40, .18); animation: ntIn .28s ease-out; }
+.nt-card.gap { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.nt-ico { font-size: 1.35rem; line-height: 1.2; }
+.nt-body { flex: 1; min-width: 0; }
+.nt-body b { display: block; font-size: 1rem; margin-bottom: .15rem; }
+.nt-body p { margin: .1rem 0 0; font-size: .92rem; color: var(--ink-2); }
+.nt-x { flex: none; align-self: center; border: 0; border-radius: 999px; padding: .45rem .8rem; min-height: 2.25rem; font: inherit; font-weight: 600; cursor: pointer; background: var(--accent); color: #fff; }
+@keyframes ntIn { from { opacity: 0; transform: translateY(-10px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .nt-card { animation: none; } }
