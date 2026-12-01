@@ -490,3 +490,10 @@ body { background: transparent; min-height: 100vh; min-height: 100dvh; }
 #pushBtn svg .f { fill: currentColor; stroke: none; opacity: .22; }
 #pushBtn { color: var(--muted); }
 #pushBtn.on { color: var(--accent); }
+/* phone (פארית): the week's date button sits on one line with the arrows and "היום" */
+@media (max-width: 760px) {
+  .toolbar { flex-wrap: nowrap; gap: 6px; }
+  .toolbar .dp-btn { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 10px; justify-content: center; }
+  .toolbar .dp-btn span { overflow: hidden; text-overflow: ellipsis; }
+  .toolbar #thisWeek { flex: none; }
+}

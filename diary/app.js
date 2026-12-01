@@ -978,7 +978,7 @@
   $("#prevWeek").onclick = () => { state.weekOf = addDays(state.weekOf, -7); loadWeek(); };
   $("#nextWeek").onclick = () => { state.weekOf = addDays(state.weekOf, 7); loadWeek(); };
   $("#thisWeek").onclick = () => { state.weekOf = todayISO(); state.selDay = null; weekPicker.setValue(todayISO()); loadWeek(); };
-  const weekPicker = datePicker({ value: todayISO(), label: "מעבר ל:", onPick: d => {
+  const weekPicker = datePicker({ value: todayISO(), label: matchMedia("(max-width: 760px)").matches ? "" : "מעבר ל:", onPick: d => {   // a phone: no label, so it fits beside "היום"
     state.weekOf = d; state.selDay = d; loadWeek(); } });
   $("#thisWeek").after(weekPicker);
 
