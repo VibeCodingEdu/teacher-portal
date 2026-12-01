@@ -893,7 +893,8 @@
     return h("nav.tabs.main", { role: "tablist" }, (office ? [["staff", "הצוות", showStaff], ["duty", "תורני חצר", showDuty], ["fills", "מילוי מקום", showFills]]
       : [...(diaryOn ? [["diary", "יומן כיתה", () => showDiary()]] : []), ["abs", "היעדרויות", showHome], ["fills", "מילוי מקום", showFills],
          ...(diaryOn ? [["duty", "חצר", () => showDiary("duty")]] : []),
-         ...(diaryOn && matchMedia("(max-width: 760px)").matches ? [["sum", "תמונת מצב", () => showDiary("sum")], ["out", "ניתוק", () => showDiary("out")]] : [])]).map(([k, t, fn]) =>
+         ...(diaryOn ? [["sum", "תמונת מצב", () => showDiary("sum")]] : []),
+         ...(diaryOn && matchMedia("(max-width: 760px)").matches ? [["out", "ניתוק", () => showDiary("out")]] : [])]).map(([k, t, fn]) =>
       h("button.tab", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : "",
         on: { click: () => { if (active !== k || k === "out") fn(); } } }, tabIcon(k), h("span.tab-t", null, t))));
   }

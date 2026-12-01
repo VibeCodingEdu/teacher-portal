@@ -403,3 +403,10 @@ h2.sec.bad { color: var(--bad); }
   main.wide .dy-frame { height: calc(100dvh - 62px - 70px - env(safe-area-inset-bottom)); min-height: 0; }
   .tabs.main .tab { font-size: .7rem; }
 }
+
+/* computer: the main tabs are plain words with a red line under the current one, like in פארית */
+@media (min-width: 761px) {
+  .tabs.main { background: transparent; padding: 0; gap: 22px; border-radius: 0; border-bottom: 1px solid var(--rule); margin: 10px 0 12px; }
+  .tabs.main .tab { flex: none; background: transparent; box-shadow: none; border-radius: 0; padding: 8px 2px; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs.main .tab.on { color: var(--ink); background: transparent; box-shadow: none; border-bottom-color: var(--margin); }
+}

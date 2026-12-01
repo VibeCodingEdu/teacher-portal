@@ -8,13 +8,13 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <script>try{var t=localStorage.getItem("diaryTheme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
-  <link rel="stylesheet" href="style.css?v=1796141369">
+  <link rel="stylesheet" href="style.css?v=1796142179">
 
 <style>
 /* teacher mode: the portal around it provides the header and the tabs; only the week and the lesson report remain */
 .top, .tabs, #view-absences, #view-tt, #view-fills, #view-dash, #themeBtn { display: none !important; }
 main { padding-top: 6px !important; padding-bottom: 28px !important; }
-#sumBack { display: none !important; }
+#sumBack, #sumOpen { display: none !important; }
 /* phone: the whole day on one screen, hours 1-7 without scrolling. The summary and the disconnect live in the portal's bottom bar. */
 @media (max-width: 760px) {
   /* the page is exactly one screen: the day's hours share all the height left under the toolbar and the days */
@@ -27,7 +27,7 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
   #view-week .g-cell.sel { display: flex !important; flex-direction: column; justify-content: stretch; }
   #view-week .g-cell.sel > .slot, #view-week .g-cell.sel > .empty-slot { flex: 1; }
   #view-week .g-hour { display: flex; align-items: center; justify-content: center; padding-block: 0 !important; }
-  #sumOpen, .dy-out, .week-title, .legend { display: none !important; }
+  .dy-out, .week-title, .legend { display: none !important; }
   .toolbar { gap: 6px !important; margin-bottom: 4px !important; }
   .toolbar .btn { padding: 5px 12px; min-height: 36px; }
   .day-chips { padding: 0 0 6px !important; margin-bottom: 4px !important; }
@@ -163,9 +163,9 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
   <aside id="sheet" class="sheet hidden" aria-modal="true" role="dialog"></aside>
   <div id="toast" class="toast hidden" role="status"></div>
 
-  <script src="/static/duty_ui.js?v=1.22.2"></script>
+  <script src="/static/duty_ui.js?v=1.22.3"></script>
   <script src="../config.js"></script>
-  <script src="duty_ui.js?v=1796141369"></script>
-  <script src="app.js?v=1796141369"></script>
+  <script src="duty_ui.js?v=1796142179"></script>
+  <script src="app.js?v=1796142179"></script>
 </body>
 </html>
