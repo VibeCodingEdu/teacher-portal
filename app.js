@@ -150,7 +150,7 @@
   function datePicker(value, onPick, min) {
     let cur = value;
     const txt = h("span");
-    const paint = () => { const hp = heb(parseISO(cur)); txt.textContent = `יום ${dayName(cur)}, ${parseISO(cur).getDate()} ב${MONTHS[parseISO(cur).getMonth()]}${hp ? ` · ${hp.day} ${hp.month}` : ""}`; };
+    const paint = () => { const hp = heb(parseISO(cur)); txt.textContent = hp ? `יום ${dayName(cur)}, ${hp.day} ב${hp.month} · ${parseISO(cur).getDate()} ב${MONTHS[parseISO(cur).getMonth()]}` : `יום ${dayName(cur)}, ${parseISO(cur).getDate()} ב${MONTHS[parseISO(cur).getMonth()]}`; };
     paint();
     const ico = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg>';
     const btn = h("button.dp-btn", { type: "button" }); btn.innerHTML = ico; btn.append(txt);
@@ -168,13 +168,14 @@
             type: "button", disabled: date.getDay() === 6 || id < (min || todayISO()),
             class: (id === cur ? "sel" : "") + (id === todayISO() ? " today" : ""),
             on: { click: () => { cur = id; paint(); closePop(); onPick(id); } },
-          }, h("b", null, d), hp ? h("small", null, hp.day) : null));
+          }, ...(hp ? [h("b", null, hp.day), h("small", null, d)] : [h("b", null, d)])));   // the Hebrew day leads
         }
         const a = heb(new Date(y, m, 1)), b = heb(new Date(y, m, n));
         put(pop, 
           h("div.dp-head", null,
             h("button.dp-nav", { type: "button", "aria-label": "חודש קודם", on: { click: () => { view.setMonth(m - 1); draw(); } } }, "→"),
-            h("div.dp-title", null, `${MONTHS[m]} ${y}`, a ? h("small", null, a.month === b.month ? `${a.month} ${a.year}` : `${a.month}–${b.month} ${b.year}`) : null),
+            a ? h("div.dp-title", null, a.month === b.month ? `${a.month} ${a.year}` : `${a.month}–${b.month} ${b.year}`, h("small", null, `${MONTHS[m]} ${y}`))
+              : h("div.dp-title", null, `${MONTHS[m]} ${y}`),
             h("button.dp-nav", { type: "button", "aria-label": "חודש הבא", on: { click: () => { view.setMonth(m + 1); draw(); } } }, "←")),
           h("div.dp-week", null, ["א", "ב", "ג", "ד", "ה", "ו", "ש"].map(x => h("span", null, x))),
           h("div.dp-grid", null, cells));

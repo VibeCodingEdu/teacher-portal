@@ -338,11 +338,11 @@
         pop.replaceChildren(
           h("div.dp-head", null,
             h("button.dp-nav", { type: "button", "aria-label": "חודש קודם", on: { click: () => { view.setMonth(view.getMonth() - 1); draw(); } } }, "→"),
-            h("div.dp-title", null, `${MONTHS[m]} ${y}`, (() => {
+            (() => {   // the Hebrew months lead; the civil month small below
               const a = hebParts(new Date(y, m, 1)), b = hebParts(new Date(y, m, days));
-              if (!a) return null;
-              return h("small", null, a.month === b.month ? `${a.month} ${a.year}` : `${a.month}–${b.month} ${b.year}`);
-            })()),
+              if (!a) return h("div.dp-title", null, `${MONTHS[m]} ${y}`);
+              return h("div.dp-title", null, a.month === b.month ? `${a.month} ${a.year}` : `${a.month}–${b.month} ${b.year}`, h("small", null, `${MONTHS[m]} ${y}`));
+            })(),
             h("button.dp-nav", { type: "button", "aria-label": "חודש הבא", on: { click: () => { view.setMonth(view.getMonth() + 1); draw(); } } }, "←")),
           h("div.dp-week", null, ["א", "ב", "ג", "ד", "ה", "ו", "ש"].map(x => h("span", null, x))),
           h("div.dp-grid", null, cells),
@@ -1164,6 +1164,7 @@
     sheetState.anim = spring(sheetState.x, target, opts, sheetSet, () => { sheetState.anim = null; if (done) done(); });
   }
   function openSheet(title, sub, body, foot) {
+    document.querySelectorAll(".pk-scrim, .pk").forEach(e => e.remove());
     const head = h("div.sh-head", null,
       h("div", null, h("h2", null, title), sub ? h("div.sub", null, sub) : null),
       h("button.icon-btn.close", { "aria-label": "סגירה", on: { click: closeSheet } }, icon("close")));
@@ -1182,6 +1183,7 @@
     }
   }
   function finishClose() {
+    document.querySelectorAll(".pk-scrim, .pk").forEach(e => e.remove());
     sheetState.open = false; sheetState.closing = false;
     sheetEl.classList.add("hidden"); backdrop.classList.add("hidden");
     if (tg) tg.BackButton.hide();
@@ -1491,56 +1493,89 @@
       setTimeout(() => text.focus(), 50);
     }
 
-    function studentRow(s, i) {
-      const row = h("div.stu");
-      function paint() {
+    // One line per student; a tap opens a small picker (a sheet from below on a phone, a window beside the row on a
+    // computer). Choosing an event marks it and closes the picker. The event's own remark, the justification and the
+    // tracking notes live in the same picker.
+    function toggleEv(s, t) {
+      const want = !evOf(s, t.id);
+      const ev = draft.events[s.sid] = draft.events[s.sid] || {};
+      if (want === !!s.events[t.id]) delete ev[t.id]; else ev[t.id] = want;
+      if (!Object.keys(ev).length) delete draft.events[s.sid];
+      if (!want) delete draft.justify[`${s.sid}:${t.id}`];
+      haptic("light"); syncFoot();
+    }
+    function closePicker() {
+      document.querySelectorAll(".pk-scrim, .pk").forEach(e => e.remove());
+      document.querySelectorAll(".stu.open").forEach(r => r.classList.remove("open"));
+    }
+    function openPicker(s, row, repaintRow) {
+      closePicker();
+      row.classList.add("open");
+      const scrim = h("div.pk-scrim", { on: { click: closePicker } });
+      const pk = h("div.pk", { role: "dialog", "aria-label": `אירועים: ${s.name}` });
+      const paintPk = () => {
         const anyEv = L.types.some(t => evOf(s, t.id));
-        const changed = (s.sid in draft.events) || (s.sid in draft.remarks);
-        row.classList.toggle("changed", changed);
-        const chips = h("div.chips", null, L.types.map(t => {
+        const evs = h("div.pk-evs", null, L.types.map(t => {
           const on = evOf(s, t.id);
-          return h("button.chip", {
-            class: on ? "on" + (NEG.has(t.label) ? " neg" : WARN.has(t.label) ? " warnc" : "") : "",
-            "aria-pressed": on ? "true" : "false",
-            on: { click: () => {
-              const want = !evOf(s, t.id);
-              const ev = draft.events[s.sid] = draft.events[s.sid] || {};
-              if (want === !!s.events[t.id]) delete ev[t.id]; else ev[t.id] = want;
-              if (!Object.keys(ev).length) delete draft.events[s.sid];
-              if (!want) delete draft.justify[`${s.sid}:${t.id}`];
-              haptic("light"); paint(); syncFoot();
-            } },
-          }, t.label);
+          return h("button.pk-ev", { type: "button", class: on ? "on" : "", "aria-pressed": on ? "true" : "false",
+            style: on ? `background:${tColor(t.label)}` : "",
+            on: { click: () => { toggleEv(s, t); repaintRow(); closePicker(); } } },
+            h("span.pk-dot", { style: `background:${on ? "#fff" : tColor(t.label)}` }), t.label);
         }));
-        const note = anyEv ? h("div.stu-note", null, h("input", {
-          type: "text", placeholder: "הערה (לא חובה)", value: remOf(s) || "", maxlength: "600",
-          on: { input: e => {
-            if (e.target.value === s.remark) delete draft.remarks[s.sid]; else draft.remarks[s.sid] = e.target.value;
-            row.classList.toggle("changed", (s.sid in draft.events) || (s.sid in draft.remarks)); syncFoot();
-          } },
-        })) : null;
-        // Justification, in the same save: for a late or absent student. Already justified events show as done.
+        // justification (late / absent), in the same save
         const asked = L.types.filter(t => JUSTIFIABLE.has(t.label) && evOf(s, t.id));
-        const justRow = asked.length ? h("div.stu-just", null, asked.map(t => {
+        const just = asked.length ? h("div.pk-just", null, asked.map(t => {
           const k = `${s.sid}:${t.id}`;
-          if (s.justified && s.justified[t.id] === true && !(s.sid in draft.events && t.id in draft.events[s.sid])) {
-            return h("span.just-done", null, icon("check"), `${t.label} מוצדק`);
-          }
+          if (s.justified && s.justified[t.id] === true && !(s.sid in draft.events && t.id in draft.events[s.sid])) return h("span.just-done", null, icon("check"), `${t.label} מוצדק`);
           const on = k in draft.justify;
           return h("div.just-item", null,
             h("button.chip.just", { type: "button", class: on ? "on" : "", "aria-pressed": on ? "true" : "false", on: { click: () => {
               if (on) delete draft.justify[k]; else draft.justify[k] = "";
-              haptic("light"); paint(); syncFoot();
+              haptic("light"); syncFoot(); repaintRow(); paintPk();
             } } }, `הצדקה ל${t.label}`),
             on ? h("label.just-note", null, h("span", null, "הערה להצדקה (לא חובה)"),
               h("input", { type: "text", maxlength: "250", value: draft.justify[k], on: { input: e => { draft.justify[k] = e.target.value; } } })) : null);
         })) : null;
+        // the event's remark: only with an event (Smart School keeps it only then)
+        const rem = remOf(s) || "";
+        const remBox = anyEv ? h("div.pk-rem", null, h("label", null, "הערה לאירוע (לא חובה)"),
+          h("input", { type: "text", maxlength: "600", value: rem, placeholder: "מה קרה? נשמר עם האירוע בדיווח", on: {
+            input: e => { if (e.target.value === s.remark) delete draft.remarks[s.sid]; else draft.remarks[s.sid] = e.target.value; syncFoot(); repaintRow(); },
+            keydown: e => { if (e.key === "Enter") closePicker(); } } })) : null;
+        const nn = noteCount(s);
+        const track = trk.err ? null : h("button.pk-track", { type: "button", disabled: !trk.data, on: { click: () => { closePicker(); openNotes(s); } } },
+          icon("note"), nn ? `הערות מעקב (${nn})` : "הערת מעקב");
+        pk.replaceChildren(h("div.pk-grab"), h("div.pk-head", null, h("b", null, s.name), h("span", null, title)), evs,
+          ...[just, remBox, track ? h("div.pk-more", null, track) : null].filter(Boolean));
+      };
+      paintPk();
+      document.body.append(scrim, pk);
+      if (matchMedia("(min-width: 761px)").matches) {        // a computer: beside the row, inside the window
+        const r = row.getBoundingClientRect(), hh = pk.offsetHeight, w = pk.offsetWidth;
+        pk.style.top = Math.max(10, Math.min(innerHeight - hh - 10, r.top)) + "px";
+        pk.style.left = Math.max(10, Math.min(innerWidth - w - 10, r.left - w - 10)) + "px";
+      }
+    }
+
+    function studentRow(s, i) {
+      const row = h("div.stu.stu-line");
+      function paint() {
+        const changed = (s.sid in draft.events) || (s.sid in draft.remarks);
+        row.classList.toggle("changed", changed);
+        const on = L.types.filter(t => evOf(s, t.id));
+        const tags = h("div.stu-tags", null, on.map(t => h("span.stu-tag", { style: `background:${tColor(t.label)}` }, t.label,
+          h("button.stu-tag-x", { type: "button", "aria-label": `ביטול ${t.label}`, on: { click: e => { e.stopPropagation(); toggleEv(s, t); paint(); } } }, "✕"))),
+          on.filter(t => `${s.sid}:${t.id}` in draft.justify || (s.justified && s.justified[t.id] === true)).length ? h("span.stu-tag.just-tag", null, "✓ מוצדק") : null,
+          on.length && remOf(s) ? h("span.stu-rem", null, "📝 ", remOf(s)) : null);
         const nn = noteCount(s);
         const noteBtn = trk.err ? null : h("button.note-btn", {
           type: "button", class: nn ? "has" : "", disabled: !trk.data,
           title: nn ? `הערות מעקב (${nn}) · לצפייה ולהוספת הערה` : "הוסף הערת מעקב לתלמיד", "aria-label": nn ? `הערות מעקב, ${nn}. לצפייה ולהוספת הערה` : "הוסף הערת מעקב לתלמיד",
-          on: { click: () => openNotes(s) } }, icon("note"), nn ? h("span.note-n", null, nn) : null);
-        row.replaceChildren(...[h("div.stu-top", null, h("span.stu-num", null, i + 1), h("span.stu-name", null, s.name), noteBtn), chips, justRow, note].filter(Boolean));
+          on: { click: e => { e.stopPropagation(); openNotes(s); } } }, icon("note"), nn ? h("span.note-n", null, nn) : null);
+        const pick = h("button.stu-pick", { type: "button", "aria-haspopup": "dialog", on: { click: e => { e.stopPropagation(); openPicker(s, row, paint); } } },
+          on.length ? "＋" : "אירוע", h("span.stu-pick-v", { "aria-hidden": "true" }, "▾"));
+        row.replaceChildren(h("div.stu-top", { on: { click: () => openPicker(s, row, paint) } },
+          h("span.stu-num", null, i + 1), h("div.stu-mid", null, h("span.stu-name", null, s.name), tags), noteBtn, pick));
       }
       paints.push(paint);
       paint();
@@ -1574,7 +1609,7 @@
     const body = h("div", null,
       freeOpt ? null : h("div.field", null, h("label", null, "נושא השיעור"), topicSel),
       topicTextField,
-      h("div.students-head", null, h("h3", null, "תלמידים"), h("span.muted", null, `${L.students.length} בכיתה · לחיצה על אירוע מסמנת או מבטלת`)),
+      h("div.students-head", null, h("h3", null, "תלמידים"), h("span.muted", null, `${L.students.length} בכיתה · לחיצה על תלמיד פותחת את האירועים`)),
       list);
     openSheet(title, sub, body, [footInfo, resetBtn, saveBtn]);
     sheetGuard = () => !dirty() || confirm("יש שינויים שלא נשמרו. לסגור בלי לשמור?");
