@@ -45,7 +45,7 @@
     g.style.transform = `translate(${x}px, ${y}px)`;
     g.style.opacity = "1";
     if (instant) { g.offsetWidth; g.style.transition = ""; }
-    if (tab.classList.contains("on")) lastPos.set(keyOf(bar), { x, y, w: t.width, h: t.height });
+    if (tab.classList.contains("on") || tab.classList.contains("active")) lastPos.set(keyOf(bar), { x, y, w: t.width, h: t.height });
   };
   const setupBar = (bar) => {
     if (bar.__lgGlide && bar.contains(bar.__lgGlide)) return;
@@ -56,8 +56,8 @@
     if (prev && !reduceMotion) {   // start where the pill was before the screen was redrawn, then glide
       g.style.transition = "none"; g.style.width = prev.w + "px"; g.style.height = prev.h + "px";
       g.style.transform = `translate(${prev.x}px, ${prev.y}px)`; g.style.opacity = "1"; g.offsetWidth; g.style.transition = "";
-      requestAnimationFrame(() => place(bar, bar.querySelector(":scope > .tab.on")));
-    } else place(bar, bar.querySelector(":scope > .tab.on"), true);
+      requestAnimationFrame(() => place(bar, bar.querySelector(":scope > :is(.tab.on, .tab.active)")));
+    } else place(bar, bar.querySelector(":scope > :is(.tab.on, .tab.active)"), true);
     // press: the pill jumps to the tab and swells. In the main bar it can be dragged along with the finger,
     // and letting go over a tab opens it (like the lens tab bar of liqui.design).
     let drag = null;
@@ -81,8 +81,8 @@
       if (!d.moved) return;
       const under = document.elementFromPoint(e.clientX, bar.getBoundingClientRect().top + bar.offsetHeight / 2);
       const t = under && under.closest(".tab");
-      if (t && bar.contains(t) && !t.classList.contains("on")) { place(bar, t); t.click(); }
-      else place(bar, bar.querySelector(":scope > .tab.on"));
+      if (t && bar.contains(t) && !t.classList.contains("on") && !t.classList.contains("active")) { place(bar, t); t.click(); }
+      else place(bar, bar.querySelector(":scope > :is(.tab.on, .tab.active)"));
     };
     addEventListener("pointerup", release, { passive: true });
     addEventListener("pointercancel", release, { passive: true });
@@ -91,13 +91,13 @@
     }, { passive: true });
     if (finePointer) {
       bar.addEventListener("pointerover", (e) => { const t = e.target.closest(".tab"); if (t && bar.contains(t)) place(bar, t); });
-      bar.addEventListener("pointerleave", () => place(bar, bar.querySelector(":scope > .tab.on")));
+      bar.addEventListener("pointerleave", () => place(bar, bar.querySelector(":scope > :is(.tab.on, .tab.active)")));
     }
   };
   const syncBars = () => {
     document.querySelectorAll(".tabs").forEach((bar) => {
       setupBar(bar);
-      if (bar.__lgGlide && !bar.matches(":hover")) place(bar, bar.querySelector(":scope > .tab.on"));
+      if (bar.__lgGlide && !bar.matches(":hover")) place(bar, bar.querySelector(":scope > :is(.tab.on, .tab.active)"));
     });
   };
 
@@ -146,6 +146,7 @@
   };
   const lens = (el) => {
     // inside another glass surface the backdrop is that surface, not the page: a lens there only greys it
+    if (el.classList.contains("top") && el.querySelector(".tabs.main")) return;   // פארית: its header holds the bottom bar
     if (el.parentElement && el.parentElement.closest(".top, .tabs.main, .modal")) { if (el.__lgLens) { el.style.backdropFilter = ""; el.__lgLens = null; } return; }
     const w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight);
     if (!w || !h || w * h > 260000) return;
@@ -166,7 +167,7 @@
     new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
     // a change of look (light/dark, glass variant) moves sizes and corners: re-measure after it settles
     new MutationObserver(() => { schedule(); setTimeout(schedule, 650); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-lg", "data-theme"] });
-    addEventListener("resize", () => { document.querySelectorAll(".tabs").forEach(b => b.__lgGlide && place(b, b.querySelector(":scope > .tab.on"), true)); schedule(); });
+    addEventListener("resize", () => { document.querySelectorAll(".tabs").forEach(b => b.__lgGlide && place(b, b.querySelector(":scope > :is(.tab.on, .tab.active)"), true)); schedule(); });
     schedule();
   };
   if (document.body) start(); else addEventListener("DOMContentLoaded", start);
