@@ -78,6 +78,16 @@
           gaps.map(g => h("p", null, `${g.teacher} נעדר · שעה ${g.hour}`, g.at ? [" (", ltr(g.at), ")"] : "", g.lesson ? ` · ${g.lesson}` : ""))),
         h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add("gaps:" + gk); paint(); } } }, "הבנתי")));
     }
+    // a break whose yard-duty teacher is absent: from 5 minutes before it until it ends
+    const dg = r.dutyGaps || [], dk = dg.map(g => g.from + ":" + g.missing.map(m => m.name).join(",")).join("|");
+    if (dg.length && !NT.dismissed.has("dg:" + dk)) {
+      cards.unshift(h("div.nt-card.gap.dutygap", { role: "alert" }, h("div.nt-ico", { "aria-hidden": "true" }, "🚨"),
+        h("div.nt-body", null, h("b", null, "אין תורן חצר"),
+          dg.map(g => h("p", null, ltr(`${g.from}–${g.to}`), g.from > r.now ? " · מתחילה בקרוב" : " · עכשיו", ": ",
+            g.missing.map(m => `${m.name}${m.place ? " (" + at(m.place) + ")" : ""}`).join(", "), " נעדר",
+            g.present && g.present.length ? ` · בתורנות: ${g.present.join(", ")}` : " · אין אף תורן"))),
+        h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add("dg:" + dk); paint(); } } }, "הבנתי")));
+    }
     NT.host.replaceChildren(...cards);
   }
   notices.resetDuty = () => NT.dismissed.delete("duty");

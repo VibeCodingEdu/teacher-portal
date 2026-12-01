@@ -670,10 +670,15 @@
       return { ...s, mine, bad, byT: on.map(t => mine.filter(e => e.t === t).length), n: sm.notes ? (sm.notes[s.s] || 0) : null };
     }).sort((a, b) => a.c.localeCompare(b.c, "he") || a.s.localeCompare(b.s, "he"));
     const shown = rows.filter(r => (!partial || r.mine.length) && (!sm.onlyFlag || flagOf(r)));
-    const pctIn = h("input.input.sm-pct", { type: "number", min: 1, max: 100, value: sm.pct, "aria-label": "אחוז סף", on: { change: e => {
-      const v = Math.round(Number(e.target.value)); if (v >= 1 && v <= 100) { sm.pct = v; try { localStorage.setItem("sumPct", v); } catch (x) { /* no storage */ } } paintSum(); } } });
+    // the threshold acts at once (each step of the arrows, each digit); with a subject/teacher filter the percent means nothing, so it says so
+    let pctT;
+    const pctIn = h("input.input.sm-pct", { type: "number", min: 1, max: 100, value: sm.pct, "aria-label": "אחוז סף", disabled: partial, on: { input: e => {
+      const v = Math.round(Number(e.target.value)); if (!(v >= 1 && v <= 100)) return;
+      sm.pct = v; try { localStorage.setItem("sumPct", v); } catch (x) { /* no storage */ }
+      clearTimeout(pctT); pctT = setTimeout(() => { paintSum(); const n = document.querySelector(".sm-pct"); if (n) { n.focus(); n.select?.(); } }, 350); } } });
     const flagBar = h("div.sm-flagbar", null, h("span", null, "סימון דגל כשאירועים (בלי חיזוק חיובי) מגיעים ל־"), pctIn, h("span", null, "% מהשיעורים"),
-      h("button.chip", { type: "button", class: sm.onlyFlag ? "on" : "", on: { click: () => { sm.onlyFlag = !sm.onlyFlag; paintSum(); } } }, `רק מעל הסף (${rows.filter(flagOf).length})`));
+      partial ? h("span.muted", null, "· הדגלים כבויים כשמסננים לפי מקצוע או מורה (האחוז מחושב מכל השיעורים)")
+        : h("button.chip", { type: "button", class: sm.onlyFlag ? "on" : "", on: { click: () => { sm.onlyFlag = !sm.onlyFlag; paintSum(); } } }, `רק מעל הסף (${rows.filter(flagOf).length})`));
     const tbl = h("table.sm-table", null,
       h("thead", null, h("tr", null, h("th", null, "תלמיד"), h("th", null, "כיתה"), h("th", null, "שיעורים"), on.map(t => h("th", { style: `color:${tColor(t)}` }, t)),
         sm.notes ? h("th", null, "הערות") : null, h("th", null, "אחוז"), h("th"))),
