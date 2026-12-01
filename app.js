@@ -877,12 +877,20 @@
   const sundayOf = s => addDays(s, -parseISO(s).getDay());
   const GROUPS = [["month", "חודש"], ["week", "שבוע"], ["day", "יום"], ["cls", "כיתה"], ["who", "במקום מי"], ["hour", "שעה"]];
 
+  // icons of the main tabs (on a phone they sit in a bar at the bottom, like in פארית)
+  const TAB_ICON = {
+    diary: '<rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8.5 4.5v-2M15.5 4.5v-2M8 14h2M14 14h2"/>',
+    abs: '<circle cx="9.5" cy="8.5" r="3.5"/><path d="M3.5 20c.4-3.4 2.9-5.5 6-5.5s5.6 2.1 6 5.5M16.5 8.5h5"/>',
+    fills: '<path d="M7 7h12M16 3.5 19.5 7 16 10.5M17 17H5M8 13.5 4.5 17 8 20.5"/>',
+    staff: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.4-3.2 2.6-5 6-5s5.6 1.8 6 5M16 5.2a3.2 3.2 0 0 1 0 5.6M18 14.8c1.8.5 2.8 2 3 4.7"/>',
+  };
+  const tabIcon = k => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.innerHTML = TAB_ICON[k] || ""; return s; };
   function tabsBar(active) {
     $("#main").classList.toggle("wide", active === "diary");
-    return h("nav.tabs", { role: "tablist" }, (office ? [["staff", "הצוות", showStaff], ["fills", "מילוי מקום", showFills]]
+    return h("nav.tabs.main", { role: "tablist" }, (office ? [["staff", "הצוות", showStaff], ["fills", "מילוי מקום", showFills]]
       : [...(diaryOn ? [["diary", "יומן כיתה", showDiary]] : []), ["abs", "היעדרויות", showHome], ["fills", "מילוי מקום", showFills]]).map(([k, t, fn]) =>
       h("button.tab", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : "",
-        on: { click: () => { if (active !== k) fn(); } } }, t)));
+        on: { click: () => { if (active !== k) fn(); } } }, tabIcon(k), h("span.tab-t", null, t))));
   }
 
   function fillRow(x, today) {

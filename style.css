@@ -376,3 +376,23 @@ h2.sec.bad { color: var(--bad); }
 .mail.on { background: var(--accent); color: var(--sheet); }
 .slips.rest { margin-top: 14px; }
 .todo + .slips.rest { margin-top: 18px; }
+
+/* ── phone: the main tabs become a bar at the bottom (like פארית) ── */
+.tabs.main .tab svg { display: none; }
+@media (max-width: 760px) {
+  main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .tabs.main {
+    position: fixed; inset-inline: 0; bottom: 0; z-index: 30; margin: 0; gap: 0; justify-content: space-around; border-radius: 0;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--sheet) 88%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+    border-top: 1px solid var(--line);
+  }
+  .tabs.main .tab { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 52px; padding: 6px 2px 4px; font-size: .74rem; background: transparent; box-shadow: none; border-radius: 12px; color: var(--muted); }
+  .tabs.main .tab svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .tabs.main .tab.on { color: var(--ink); }
+  .tabs.main .tab.on svg { color: var(--accent); }
+  .tabs.main .tab.on .tab-t { background: linear-gradient(transparent 62%, var(--marker) 62%, var(--marker) 92%, transparent 92%); padding: 0 3px; }
+  .dy-frame { height: calc(100dvh - 128px); }
+  .toast, .saver { bottom: calc(88px + env(safe-area-inset-bottom)); }
+}
