@@ -1466,7 +1466,7 @@
         const track = trk.err ? null : h("button.pk-track", { type: "button", disabled: !trk.data, on: { click: () => { closePicker(); openNotes(s); } } },
           icon("note"), nn ? `הערות מעקב (${nn})` : "הערת מעקב");
         pk.replaceChildren(h("div.pk-grab"), h("div.pk-head", null, h("b", null, s.name), h("span", null, title)), evs,
-          ...[just, remBox, track ? h("div.pk-more", null, track) : null].filter(Boolean));
+          ...[track ? h("div.pk-more", null, track) : null].filter(Boolean));   // justification and the remark sit on the student's line
       };
       paintPk();
       document.body.append(scrim, pk);
@@ -1479,23 +1479,40 @@
 
     function studentRow(s, i) {
       const row = h("div.stu.stu-line");
+      let remOpen = false;
       function paint() {
         const changed = (s.sid in draft.events) || (s.sid in draft.remarks);
         row.classList.toggle("changed", changed);
         const on = L.types.filter(t => evOf(s, t.id));
-        const tags = h("div.stu-tags", null, on.map(t => h("span.stu-tag", { style: `background:${tColor(t.label)}` }, t.label,
-          h("button.stu-tag-x", { type: "button", "aria-label": `ביטול ${t.label}`, on: { click: e => { e.stopPropagation(); toggleEv(s, t); paint(); } } }, "✕"))),
-          on.filter(t => `${s.sid}:${t.id}` in draft.justify || (s.justified && s.justified[t.id] === true)).length ? h("span.stu-tag.just-tag", null, "✓ מוצדק") : null,
-          on.length && remOf(s) ? h("span.stu-rem", null, "📝 ", remOf(s)) : null);
-        const nn = noteCount(s);
-        const noteBtn = trk.err ? null : h("button.note-btn", {
-          type: "button", class: nn ? "has" : "", disabled: !trk.data,
-          title: nn ? `הערות מעקב (${nn}) · לצפייה ולהוספת הערה` : "הוסף הערת מעקב לתלמיד", "aria-label": nn ? `הערות מעקב, ${nn}. לצפייה ולהוספת הערה` : "הוסף הערת מעקב לתלמיד",
-          on: { click: e => { e.stopPropagation(); openNotes(s); } } }, icon("note"), nn ? h("span.note-n", null, nn) : null);
+        // under the name: each chosen event, with its justification right beside it (late / absent)
+        const tags = h("div.stu-tags", null, on.map(t => {
+          const k = `${s.sid}:${t.id}`;
+          const done = s.justified && s.justified[t.id] === true && !(s.sid in draft.events && t.id in draft.events[s.sid]);
+          const just = !JUSTIFIABLE.has(t.label) ? null
+            : done ? h("span.stu-just.done", null, "✓ מוצדק")
+            : h("button.stu-just", { type: "button", class: k in draft.justify ? "on" : "", "aria-pressed": k in draft.justify ? "true" : "false",
+                on: { click: e => { e.stopPropagation(); if (k in draft.justify) delete draft.justify[k]; else draft.justify[k] = ""; haptic("light"); syncFoot(); paint(); } } },
+                k in draft.justify ? "✓ הצדקה" : "הצדקה");
+          return h("span.stu-ev", null,
+            h("span.stu-tag", { style: `background:${tColor(t.label)}` }, t.label,
+              h("button.stu-tag-x", { type: "button", "aria-label": `ביטול ${t.label}`, on: { click: e => { e.stopPropagation(); toggleEv(s, t); paint(); } } }, "✕")),
+            just);
+        }),
+          on.length ? h("button.stu-remb", { type: "button", class: remOf(s) ? "has" : "", on: { click: e => { e.stopPropagation(); remOpen = !remOpen; paint();
+            if (remOpen) setTimeout(() => row.querySelector(".stu-rem-in input")?.focus(), 30); } } }, remOf(s) ? "📝 " + remOf(s) : "✏️ הערה לאירוע") : null);
+        // the event's remark, typed right here
+        const remBox = on.length && remOpen ? h("div.stu-rem-in", { on: { click: e => e.stopPropagation() } },
+          h("input", { type: "text", maxlength: "600", value: remOf(s) || "", placeholder: "מה קרה? נשמר עם האירוע בדיווח", on: {
+            input: e => { if (e.target.value === s.remark) delete draft.remarks[s.sid]; else draft.remarks[s.sid] = e.target.value; row.classList.toggle("changed", true); syncFoot(); },
+            keydown: e => { if (e.key === "Enter") { remOpen = false; paint(); } } } })) : null;
+        // a justification's own remark
+        const justNotes = on.filter(t => `${s.sid}:${t.id}` in draft.justify).map(t => { const k = `${s.sid}:${t.id}`;
+          return h("label.just-note", { on: { click: e => e.stopPropagation() } }, h("span", null, `הערה להצדקת ה${t.label} (לא חובה)`),
+            h("input", { type: "text", maxlength: "250", value: draft.justify[k], on: { input: e => { draft.justify[k] = e.target.value; } } })); });
         const pick = h("button.stu-pick", { type: "button", "aria-haspopup": "dialog", on: { click: e => { e.stopPropagation(); openPicker(s, row, paint); } } },
           on.length ? "＋" : "אירוע", h("span.stu-pick-v", { "aria-hidden": "true" }, "▾"));
         row.replaceChildren(h("div.stu-top", { on: { click: () => openPicker(s, row, paint) } },
-          h("span.stu-num", null, i + 1), h("div.stu-mid", null, h("span.stu-name", null, s.name), tags), noteBtn, pick));
+          h("span.stu-num", null, i + 1), h("div.stu-mid", null, h("span.stu-name", null, s.name), tags, remBox, ...justNotes), pick));
       }
       paints.push(paint);
       paint();

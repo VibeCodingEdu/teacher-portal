@@ -1200,3 +1200,44 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
 :root[data-theme="dark"] .pk { background: linear-gradient(165deg, rgba(16, 26, 56, .98), rgba(10, 18, 42, .97)); }
 :root[data-theme="dark"] :is(.pk-ev:not(.on), .stu-pick, .pk-rem input) { background: rgba(255,255,255,.07); }
 @media (prefers-reduced-motion: reduce) { .pk { animation: none; } }
+/* the student's line: justification and the event's remark right beside the event */
+.stu-ev { display: inline-flex; align-items: center; gap: 4px; }
+.stu-just { border: 0; border-radius: 999px; padding: 2px 9px; font-size: .72rem; font-weight: 700; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.stu-just.on { color: #fff; background: var(--done); box-shadow: none; }
+.stu-just.done { color: var(--done); background: color-mix(in srgb, var(--done) 12%, transparent); box-shadow: none; }
+.stu-remb { border: 0; border-radius: 999px; padding: 2px 9px; font-size: .72rem; font-weight: 600; color: var(--ink-2); max-width: 100%;
+  background: color-mix(in srgb, var(--ink) 6%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.stu-remb.has { color: var(--ink); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.stu-rem-in input, .stu-line .just-note input { width: 100%; min-height: 40px; border: 0; border-radius: 12px; padding: 0 12px; font: inherit; font-size: .9rem; color: var(--ink);
+  background: rgba(255,255,255,.95); box-shadow: inset 0 1px 2px rgba(15, 27, 51, .1), 0 0 0 1px var(--line); margin-top: 4px; }
+.stu-line .just-note { display: grid; gap: 2px; font-size: .75rem; color: var(--muted); margin-top: 4px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.stu-rem-in input, .stu-line .just-note input) { background: rgba(255,255,255,.07); } }
+:root[data-theme="dark"] :is(.stu-rem-in input, .stu-line .just-note input) { background: rgba(255,255,255,.07); }
+
+/* tracking notes window: nearly solid glass, cards in the site's language */
+.nt-veil { background: rgba(10, 20, 50, .3) !important; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); z-index: 97 !important; }
+.nt-box { background: linear-gradient(165deg, rgba(255,255,255,.97), rgba(240,245,255,.95)) !important; border: 0 !important; border-radius: 28px !important; overflow: hidden;
+  box-shadow: inset 0 1px 0 #fff, 0 30px 70px -24px rgba(20, 40, 100, .55) !important; animation: pk-up .45s cubic-bezier(.25, 1.25, .4, 1); }
+.nt-box .nt-head { padding: 16px 18px 12px; }
+.nt-box .nt-head h3 { font-size: 1.2rem; font-weight: 800; letter-spacing: -.015em; }
+.nt-box .nt-card { background: rgba(255,255,255,.85) !important; border: 0 !important; border-radius: 18px !important; padding: 12px 14px;
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px var(--line), 0 8px 18px -14px rgba(20, 40, 100, .5); }
+.nt-box .nt-tag { border: 0; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); font-weight: 600; }
+.nt-box .nt-tag.done { background: color-mix(in srgb, var(--done) 14%, transparent); color: var(--done); }
+.nt-box .nt-tag.hi { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.nt-box .nt-new { margin-top: 4px; padding: 14px; border: 0; border-radius: 20px; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.nt-box .nt-new h4 { font-size: 1rem; font-weight: 800; }
+.nt-box textarea, .nt-box select, .nt-box input[type=text], .nt-box input[type=date] { border: 0 !important; border-radius: 14px !important; background: rgba(255,255,255,.95) !important;
+  box-shadow: inset 0 1px 2px rgba(15, 27, 51, .1), 0 0 0 1px var(--line); min-height: 40px; }
+.nt-box .nt-foot .btn.primary { min-height: 44px; padding: 0 28px; }
+@media (max-width: 760px) {
+  .nt-veil { place-items: end center !important; padding: 0 !important; }
+  .nt-box { width: 100% !important; border-radius: 28px 28px 0 0 !important; max-height: 92dvh !important; padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .nt-box { background: linear-gradient(165deg, rgba(16, 26, 56, .98), rgba(10, 18, 42, .97)) !important; }
+  :root:not([data-theme="light"]) .nt-box :is(.nt-card, textarea, select, input[type=text], input[type=date]) { background: rgba(255,255,255,.07) !important; }
+}
+:root[data-theme="dark"] .nt-box { background: linear-gradient(165deg, rgba(16, 26, 56, .98), rgba(10, 18, 42, .97)) !important; }
+:root[data-theme="dark"] .nt-box :is(.nt-card, textarea, select, input[type=text], input[type=date]) { background: rgba(255,255,255,.07) !important; }

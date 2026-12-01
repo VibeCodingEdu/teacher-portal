@@ -485,3 +485,8 @@ body { background: transparent; min-height: 100vh; min-height: 100dvh; }
   .top .tabs.main .tab { padding: 6px 9px 6px 10px; font-size: .88rem; gap: 5px; }
   .top .tabs.main .tab svg { width: 18px; height: 18px; }
 }
+/* the bell (notifications on the phone) */
+#pushBtn svg { width: 20px; height: 20px; stroke-width: 1.9; }
+#pushBtn svg .f { fill: currentColor; stroke: none; opacity: .22; }
+#pushBtn { color: var(--muted); }
+#pushBtn.on { color: var(--accent); }

@@ -356,7 +356,82 @@
   // ── screens ──────────────────────────────────────────────────────────
   /** The page is "מעקבית"; for Avi Tzuri it is "צורית" (the name in the header and in the browser tab). */
   const brandOf = () => /^\s*(אבי צורי|צורי אבי)\s*$/.test(teacher || "") ? "צורית" : "מעקבית";
+  // ── notifications on the phone (yard duty, no duty teacher, lessons without a substitute) ──
+  // The bot sends them through the phone's push service, even when this page is closed.
+  const BELL = '<path class="f" d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>';
+  const BELL_OFF = '<path d="M6 16.5V11a6 6 0 0 1 9.5-4.9M18 10.5v6l1.5 2H8"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0M4 4l16 16"/>';
+  const pushCan = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  async function botCall(op, extra = {}) {
+    if (!CFG.botUrl || DEMO) throw new Error("הבוט לא זמין כרגע");
+    let res;
+    if (office) res = await fetch(CFG.botUrl + "/office", { method: "POST", body: JSON.stringify({ bt: officeBt, op, ...extra }) });
+    else {
+      const c = await fetch(CFG.scriptUrl, { method: "POST", body: JSON.stringify({ action: "diaryCard", token }) }).then(r => r.json());
+      if (!c.ok) throw new Error(c.message || "ההתראות זמינות רק למי שהיומן האישי פעיל אצלו");
+      res = await fetch(CFG.botUrl + "/diary", { method: "POST", body: JSON.stringify({ dt: c.dt, op, ...extra }) });
+    }
+    const q = await res.json().catch(() => ({}));
+    if (!res.ok || q.ok === false) throw new Error("הבוט לא ענה. נסו שוב בעוד רגע");
+    return q;
+  }
+  const b64u = s => { const p = "=".repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+  async function pushReg() { return navigator.serviceWorker.register("sw.js"); }
+  async function pushState() {
+    if (!pushCan() || Notification.permission !== "granted") return false;
+    const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription();
+    return !!sub;
+  }
+  async function pushOn() {
+    if (!pushCan()) {
+      modal("התראות לטלפון", isIOS && !standalone()
+        ? "באייפון ההתראות עובדות רק כשמעקבית מותקנת במסך הבית: לחצו על כפתור השיתוף (הריבוע עם החץ) ← \"הוספה למסך הבית\", פתחו את מעקבית מהאייקון החדש, ולחצו שוב על הפעמון."
+        : "הדפדפן הזה לא תומך בהתראות. נסו בכרום או בספארי מעודכנים.");
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") { modal("ההתראות חסומות", "כדי לקבל התראות צריך לאשר אותן. אפשר לשנות זאת בהגדרות האתר בדפדפן."); return; }
+    try {
+      const { key } = await botCall("pushKey");
+      if (!key) throw new Error("ההתראות עוד לא הופעלו בבוט");
+      const reg = await pushReg(); await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+      const r = await botCall("pushSub", { sub: sub.toJSON() });
+      if (!r.on) throw new Error("הבוט לא שמר את המכשיר");
+      toast("🔔 ההתראות הופעלו בטלפון הזה");
+    } catch (e) { toast(e.message, true); }
+    paintBell();
+  }
+  async function pushOff() {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
+      if (sub) { await botCall("pushOff", { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+      toast("ההתראות כובו בטלפון הזה");
+    } catch (e) { toast(e.message, true); }
+    paintBell();
+  }
+  async function paintBell() {
+    const b = $("#pushBtn"); if (!b) return;
+    const can = teacher && CFG.botUrl && !DEMO && (office || diaryOn);
+    b.classList.toggle("hidden", !can);
+    if (!can) return;
+    const on = await pushState().catch(() => false);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.innerHTML = on ? BELL : BELL_OFF;
+    b.replaceChildren(svg); b.classList.toggle("on", on);
+    const label = on ? "התראות לטלפון: פועלות (לחיצה לכיבוי)" : "התראות לטלפון: כבויות (לחיצה להפעלה)";
+    b.setAttribute("aria-label", label); b.title = label;
+    b.onclick = () => on
+      ? modal("לכבות התראות?", "לא יגיעו יותר לטלפון הזה תזכורות לתורנות והודעות על שיעורים בלי מחליף.", [["לכבות", pushOff, "danger-fill"], ["השאר", null, ""]])
+      : modal("התראות לטלפון", office
+          ? "הטלפון יקבל התראה כשמורה נעדר ואין תורן חצר (5 דקות לפני ההפסקה ו-5 דקות אחרי), וכשיש שיעור שעוד לא שובץ לו מחליף."
+          : "הטלפון יקבל תזכורת 10 דקות לפני כל תורנות חצר שלך, גם כשמעקבית סגורה.",
+          [["להפעיל", pushOn, "primary"], ["לא עכשיו", null, ""]]);
+  }
+
   function setWho() {
+    paintBell();
     put($("#who"), ...(teacher ? [h("span", null, teacher), h("button", { on: { click: logout } }, "יציאה")] : []));
     const b = brandOf(), el = document.querySelector(".brand span");
     if (el) el.textContent = b;
