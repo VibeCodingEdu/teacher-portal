@@ -356,6 +356,10 @@
     const b = brandOf(), el = document.querySelector(".brand span");
     if (el) el.textContent = b;
     document.title = b;
+    const tz = b === "צורית";   // צורית has its own icon (teal) in the tab and on the home screen
+    document.querySelector('link[rel="icon"]')?.setAttribute("href", tz ? "icon-tzurit.svg" : "icon.svg");
+    document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", tz ? "apple-touch-icon-tzurit.png" : "apple-touch-icon.png");
+    document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", b);
   }
   function logout() { $("#topTabs").replaceChildren(); token = teacher = null; office = false; officeBt = ""; diaryOn = false; store.del("tp_bt"); store.del("tp_diary"); store.del("tp_token"); store.del("tp_teacher"); store.del("tp_office"); pref.del("fl"); pref.del("filt"); pref.del("sf"); setWho(); showLogin(); }
 
@@ -878,16 +882,17 @@
   const GROUPS = [["month", "חודש"], ["week", "שבוע"], ["day", "יום"], ["cls", "כיתה"], ["who", "במקום מי"], ["hour", "שעה"]];
 
   // icons of the main tabs (on a phone they sit in a bar at the bottom, like in פארית)
-  const TAB_ICON = {
-    diary: '<rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8.5 4.5v-2M15.5 4.5v-2M8 14h2M14 14h2"/>',
-    abs: '<circle cx="9.5" cy="8.5" r="3.5"/><path d="M3.5 20c.4-3.4 2.9-5.5 6-5.5s5.6 2.1 6 5.5M16.5 8.5h5"/>',
-    sum: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
-    out: '<path d="M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10M15 8l4 4-4 4M19 12H9.5"/>',
-    fills: '<path d="M7 7h12M16 3.5 19.5 7 16 10.5M17 17H5M8 13.5 4.5 17 8 20.5"/>',
-    tt: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
-    duty: '<path d="M12 3.5 5.5 6v5.2c0 4 2.6 7.4 6.5 9.3 3.9-1.9 6.5-5.3 6.5-9.3V6z"/><path d="m9.2 12 2 2 3.6-4"/>',
-    staff: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.4-3.2 2.6-5 6-5s5.6 1.8 6 5M16 5.2a3.2 3.2 0 0 1 0 5.6M18 14.8c1.8.5 2.8 2 3 4.7"/>',
+  const TAB_ICON = {   // Liquid Glass set (source: teacher-bot/ui/glass-icons.js); ".f" fills softly when chosen
+    diary: "<path class=\"f\" d=\"M6.5 3H19v14.5H6.5A1.5 1.5 0 0 0 5 19V4.5A1.5 1.5 0 0 1 6.5 3z\"/><path d=\"M5 19V4.5A1.5 1.5 0 0 1 6.5 3H19v14.5H6.5A1.5 1.5 0 0 0 5 19a1.5 1.5 0 0 0 1.5 1.5H19\"/><path d=\"M9 7.5h6M9 11h3.5\"/><path d=\"M15.5 17.5v4l1.25-1 1.25 1v-4\"/>",
+    abs: "<circle class=\"f\" cx=\"10\" cy=\"8\" r=\"3.6\"/><circle cx=\"10\" cy=\"8\" r=\"3.6\"/><path d=\"M3.5 20c.6-3.5 3.2-5.4 6.5-5.4 1.1 0 2.1.2 3 .6\"/><circle cx=\"17.6\" cy=\"17.2\" r=\"3.9\"/><path d=\"M17.6 15.3v2l1.3.9\"/>",
+    fills: "<circle class=\"f\" cx=\"12\" cy=\"12\" r=\"4.2\"/><path d=\"M4.6 9.2A7.8 7.8 0 0 1 18.3 7\"/><path d=\"M19.2 3.6v4h-4\"/><path d=\"M19.4 14.8A7.8 7.8 0 0 1 5.7 17\"/><path d=\"M4.8 20.4v-4h4\"/>",
+    duty: "<circle class=\"f\" cx=\"9\" cy=\"14.5\" r=\"5\"/><path d=\"M14 14.5a5 5 0 1 1-5-5h11.5a.5.5 0 0 1 .5.5v2.3a.5.5 0 0 1-.4.5L14 13.6\"/><circle cx=\"9\" cy=\"14.5\" r=\"1.4\"/><path d=\"M8.5 6.5V4M5.6 7.2 4.4 5.4M11.4 7.2l1.2-1.8\"/>",
+    sum: "<rect class=\"f\" x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\" rx=\"4.5\"/><rect x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\" rx=\"4.5\"/><path d=\"M8 16.5v-3M12 16.5v-9M16 16.5v-5.5\"/>",
+    out: "<path d=\"M12 3.5v7.5\"/><path d=\"M7.2 6.4a7.6 7.6 0 1 0 9.6 0\"/>",
+    tt: "<circle class=\"f\" cx=\"12\" cy=\"12\" r=\"8.6\"/><circle cx=\"12\" cy=\"12\" r=\"8.6\"/><path d=\"M12 7.4V12l3.1 2\"/>",
+    staff: "<circle class=\"f\" cx=\"9\" cy=\"8\" r=\"3.3\"/><circle cx=\"9\" cy=\"8\" r=\"3.3\"/><path d=\"M2.8 19.6c.5-3.3 2.8-5.1 6.2-5.1s5.7 1.8 6.2 5.1\"/><path d=\"M15.6 4.9a3.3 3.3 0 0 1 0 6.2M17.6 14.7c2 .5 3.2 2.1 3.6 4.9\"/>",
   };
+
   const tabIcon = k => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.innerHTML = TAB_ICON[k] || ""; return s; };
   function tabsBar(active) {
     $("#main").classList.toggle("wide", active === "diary" || active === "sum" || active === "duty" && diaryOn || active === "tt");
