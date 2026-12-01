@@ -884,13 +884,14 @@
     sum: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
     out: '<path d="M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10M15 8l4 4-4 4M19 12H9.5"/>',
     fills: '<path d="M7 7h12M16 3.5 19.5 7 16 10.5M17 17H5M8 13.5 4.5 17 8 20.5"/>',
+    tt: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     duty: '<path d="M12 3.5 5.5 6v5.2c0 4 2.6 7.4 6.5 9.3 3.9-1.9 6.5-5.3 6.5-9.3V6z"/><path d="m9.2 12 2 2 3.6-4"/>',
     staff: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.4-3.2 2.6-5 6-5s5.6 1.8 6 5M16 5.2a3.2 3.2 0 0 1 0 5.6M18 14.8c1.8.5 2.8 2 3 4.7"/>',
   };
   const tabIcon = k => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.innerHTML = TAB_ICON[k] || ""; return s; };
   function tabsBar(active) {
-    $("#main").classList.toggle("wide", active === "diary");
-    const nav = h("nav.tabs.main", { role: "tablist" }, (office ? [["staff", "הצוות", showStaff], ["duty", "תורני חצר", showDuty], ["fills", "מילוי מקום", showFills]]
+    $("#main").classList.toggle("wide", active === "diary" || active === "sum" || active === "duty" && diaryOn || active === "tt");
+    const nav = h("nav.tabs.main", { role: "tablist" }, (office ? [["staff", "היעדרויות", showStaff], ["tt", "מערכת שעות", showTT], ["fills", "מילוי מקום", showFills], ["duty", "תורני חצר", showDuty]]
       : [...(diaryOn ? [["diary", "יומן כיתה", () => showDiary()]] : []), ["abs", "היעדרויות", showHome], ["fills", "מילוי מקום", showFills],
          ...(diaryOn ? [["duty", "חצר", () => showDiary("duty")]] : []),
          ...(diaryOn ? [["sum", "תמונת מצב", () => showDiary("sum")]] : []),
@@ -1153,6 +1154,14 @@
     const q = await res.json().catch(() => ({}));
     if (!res.ok || !q.ok) throw new Error(q.error === "expired" ? "צריך להיכנס מחדש" : "לא הצלחתי לקרוא את הנתונים");
     return q;
+  }
+  /** The school's timetable and "who is free": פארית's own screen, in a frame, speaking to the bot with the office's card. */
+  function showTT() {
+    onHome = false; onStaff = false;
+    setWho();
+    $("#main").classList.add("wide");
+    put($("#main"), tabsBar("tt"), DEMO ? h("div.empty", null, "מערכת השעות לא זמינה במצב הדגמה.")
+      : h("iframe.dy-frame", { src: "office/index.html#bt=" + encodeURIComponent(officeBt), title: "מערכת שעות", loading: "eager" }));
   }
   async function showDuty() {
     onHome = false; onStaff = false;
