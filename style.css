@@ -370,3 +370,9 @@ h2.sec.bad { color: var(--bad); }
 .fpanel .fgrid .fsel { min-width: 0; }
 .fpanel-bar .linkbtn { margin-top: 8px; }
 @media (max-width: 420px) { .fpanel .fgrid { grid-template-columns: 1fr; } }
+
+.reqbox { background: var(--sheet); border-radius: 18px; box-shadow: var(--shadow); padding: 4px 16px 14px; margin: 12px 0 6px; }
+.reqbox h2.sec { margin-top: 12px; }
+.mail.on { background: var(--accent); color: var(--sheet); }
+.slips.rest { margin-top: 14px; }
+.todo + .slips.rest { margin-top: 18px; }

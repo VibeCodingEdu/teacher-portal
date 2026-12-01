@@ -381,7 +381,7 @@
         office = r.role === "office"; store.set("tp_office", office ? "1" : "");
         officeBt = office ? r.bt || "" : ""; store.set("tp_bt", officeBt);
         diaryOn = !!r.diary && !office; store.set("tp_diary", diaryOn ? "1" : "");
-        showHome();
+        landing();
       } catch (ex) {
         if (ex.code === "needCode") { codeField.classList.remove("hidden"); code.focus(); err.textContent = "לחשבון הזה יש קוד נוסף. הקלד אותו"; }
         else err.textContent = ex.message;
@@ -438,6 +438,8 @@
       h("div.fgrid", null, f));
   }
 
+  /** The first screen after entering: the class diary for teachers who have one, else the absences. */
+  function landing() { if (diaryOn && !office) showDiary(); else showHome(); }
   async function showHome() {
     if (office) { showStaff(); return; }      // the office has no absences of its own: it opens on the staff
     onHome = true; onStaff = false;
@@ -447,10 +449,16 @@
       h("button.linkbtn", { type: "button", on: { click: e => e.currentTarget.parentNode.remove() } }, "✕")) : null;
     flash = null;
     // the mail icon beside the name: the requests to the office, with the number still open
-    const mail = h("button.mail.hidden", { type: "button", "aria-label": "הבקשות שלי למשרד", title: "הבקשות שלי למשרד", on: { click: () => setView("req") } });
+    const reqBox = h("section.reqbox.hidden", { id: "reqBox" });
+    const mail = h("button.mail.hidden", { type: "button", "aria-label": "הבקשות שלי למשרד", title: "הבקשות שלי למשרד", "aria-expanded": "false", "aria-controls": "reqBox", on: { click: () => {
+      const open = reqBox.classList.toggle("hidden") === false;
+      mail.setAttribute("aria-expanded", open ? "true" : "false"); mail.classList.toggle("on", open);
+      if (open) reqBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } } });
     put($("#main"),
       h("div.hello", null, h("h1", null, "שלום, ", h("span.accent", null, teacher || "")), mail),
       h("p.lead", null, "ההיעדרויות שלך מתחילת שנת הלימודים"),
+      reqBox,
       tabsBar("abs"),
       flashEl,
       h("button.btn.primary.wide", { on: { click: () => showForm() } }, "+ דיווח היעדרות"),
@@ -480,6 +488,8 @@
         h("b", null, noNote.length), h("span", null, "בלי אישור מחלה")));
 
     // the mail icon
+    put(reqBox, h("h2.sec", null, "הבקשות שלי למשרד"),
+      fixes.length ? h("div.fixes", null, fixes.slice(0, 20).map(fixCard)) : h("div.empty", null, "עוד לא שלחת בקשות למשרד."));
     if (fixes.length) {
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
@@ -509,29 +519,23 @@
     }
     paintHistory();
 
-    // the three views: what is coming (what needs care first) | since the start of the year | my requests
+    // the two views: what is coming (what needs care first) | since the start of the year
     let view = "up";
     const seg = h("div.tabs.sub", { role: "tablist", "aria-label": "תצוגה" });
     const panel = h("div");
-    const VIEWS = [["up", "קרובות"], ["year", "מתחילת שנה"], ["req", "הבקשות שלי"]];
+    const VIEWS = [["up", "קרובות"], ["year", "מתחילת שנה"]];
     function setView(v) { view = v; paintSeg(); paintPanel(); }
     function paintSeg() {
       put(seg, VIEWS.map(([k, t]) => h("button.tab", { type: "button", role: "tab", "aria-selected": view === k ? "true" : "false", class: view === k ? "on" : "",
-        on: { click: () => setView(k) } }, t, k === "up" && noNote.length ? h("span.cnt.bad", { title: "בלי אישור מחלה" }, noNote.length) : null,
-        k === "req" && openFixes ? h("span.cnt", null, openFixes) : null)));
+        on: { click: () => setView(k) } }, t, k === "up" && noNote.length ? h("span.cnt.bad", { title: "בלי אישור מחלה" }, noNote.length) : null)));
     }
     function paintPanel() {
       if (view === "year") { put(panel, bar, hist); return; }
-      if (view === "req") {
-        put(panel, fixes.length ? h("div.fixes", null, fixes.slice(0, 20).map(fixCard)) : h("div.empty", null, "עוד לא שלחת בקשות למשרד. אפשר לבקש תיקון בכל היעדרות."));
-        return;
-      }
       const todo = noNote, rest = upcoming.filter(x => !todo.includes(x));
       put(panel,
         todo.length ? h("section.todo", null, h("h2.sec.bad", null, "לטיפול", h("span.cnt.bad", null, todo.length)),
           h("p.muted", null, "חסר אישור מחלה. אפשר לצרף אחד לכמה ימים."), h("div.slips", null, todo.map(slip))) : null,
-        h("h2.sec", null, "קרובות"),
-        rest.length ? h("div.slips", null, rest.map(slip)) : h("div.empty", null, todo.length ? "אין עוד היעדרויות קרובות." : "אין היעדרויות קרובות. 🌿"));
+        rest.length ? h("div.slips.rest", null, rest.map(slip)) : null);
     }
     paintSeg(); paintPanel();
     put(body,
@@ -1317,5 +1321,5 @@
   }
 
   // ── start ────────────────────────────────────────────────────────────
-  if (token && teacher) { showHome(); setTimeout(resumeOutbox, 1500); } else showLogin(CFG.scriptUrl || DEMO ? "" : "הדף עוד לא מחובר לגיליון.");
+  if (token && teacher) { landing(); setTimeout(resumeOutbox, 1500); } else showLogin(CFG.scriptUrl || DEMO ? "" : "הדף עוד לא מחובר לגיליון.");
 })();
