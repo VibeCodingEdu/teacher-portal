@@ -311,3 +311,25 @@ h1 b, h1 strong, h1 .accent { font-weight: 700; background: linear-gradient(100d
   /* פארית's bottom bar lives inside the header: a blurred header would trap it (and its own blur) */
   .top:has(.tabs.main) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: color-mix(in srgb, var(--lg-base-1) 82%, transparent); }
 }
+
+/* the chosen chip / segment / day: a blue drop with white text (the old dark ink pill read its text from a glass token) */
+:root :is(.day-chip.active, .seg button.on, .dv-chip[aria-pressed="true"], .dp-day.sel) {
+  background: var(--lg-pill); border-color: transparent; color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7), var(--lg-pill-glow);
+}
+:root .seg { border-radius: 999px; background: linear-gradient(160deg, var(--lg-glass-2), rgba(255,255,255,.12)); box-shadow: inset 0 1px 2px rgba(15, 27, 51, .12), 0 0 0 1px var(--lg-rim-2); }
+:root .seg button { border-radius: 999px; }
+/* פארית's "היעדרות חדשה": the main action, a blue drop */
+:root .abs-new, :root .abs-new:hover {
+  background: var(--lg-pill); color: #fff; border: 0;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.75), inset 0 -3px 8px rgba(10, 40, 140, .35), var(--lg-pill-glow);
+}
+/* the backdrop covers the whole window even when a screen is short */
+html { background: linear-gradient(180deg, var(--lg-base-1) 0%, var(--lg-base-2) 55%, var(--lg-base-3) 100%) fixed; }
+body { background: transparent; min-height: 100vh; min-height: 100dvh; }
+
+/* dark: פארית brings its own chalkboard greens for the page and sheets; the glass ones win */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --paper: var(--lg-base-1); --sheet: var(--lg-glass-1); --surface: var(--lg-glass-1); --on-accent: #fff; }
+}
+:root[data-theme="dark"] { --paper: var(--lg-base-1); --sheet: var(--lg-glass-1); --surface: var(--lg-glass-1); --on-accent: #fff; }
