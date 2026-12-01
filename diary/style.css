@@ -865,7 +865,7 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
 .subs-text svg { width: 15px; height: 15px; stroke-width: 2.4; }
 .subs-text.miss { color: var(--alert); }
 .subs-text.ok { color: var(--done); }
-.card.slip.abs .abs-actions { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; margin-top: 8px; margin-bottom: 0; }
+.card.slip.abs .abs-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; margin-bottom: 0; }
 .abs-actions .btn { min-height: 42px; justify-content: center; white-space: nowrap; }
 .abs-actions .btn.grow { flex: 1; }
 .abs-actions .icon-btn { width: 42px; height: 42px; flex: none; }
@@ -1132,3 +1132,20 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
 .nt-fadd .btn { display: inline-flex; align-items: center; gap: 6px; }
 .nt-fadd .btn svg { width: 15px; height: 15px; }
 .nt-ferr { color: var(--danger); font-size: 13.5px; }
+
+/* an absence card: the rare actions in a menu */
+.abs-head .more { margin-inline-start: auto; width: 38px; height: 38px; flex: none; }
+.abs-menu { position: fixed; z-index: 90; min-width: 170px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 14px 36px -12px rgba(0, 0, 0, .35); display: grid; gap: 2px; }
+.abs-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--ink); font-size: 15px; text-align: start; cursor: pointer; }
+.abs-menu button:hover, .abs-menu button:focus-visible { background: color-mix(in srgb, var(--ink) 7%, transparent); outline: 0; }
+.abs-menu button.danger { color: var(--danger, #c23b3b); }
+.abs-menu svg { width: 18px; height: 18px; }
+
+/* מבט על */
+.dchip { display: inline-flex; align-items: center; gap: 5px; margin: 2px 0 2px 6px; padding: 1px 9px; border-radius: 999px; font-size: 12.5px; border: 1px solid color-mix(in srgb, var(--c) 55%, var(--line));
+  background: color-mix(in srgb, var(--c) 12%, transparent); white-space: nowrap; }
+.sm-table td.dbar { min-width: 90px; width: 22%; }
+.sm-table td.dbar .sb-t { display: block; background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 6px; height: 10px; overflow: hidden; }
+.sm-table td.dbar .sb-t i { display: block; height: 100%; background: var(--accent); border-radius: 6px; }

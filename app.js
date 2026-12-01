@@ -349,8 +349,13 @@
   }
 
   // ── screens ──────────────────────────────────────────────────────────
+  /** The page is "מעקבית"; for Avi Tzuri it is "צורית" (the name in the header and in the browser tab). */
+  const brandOf = () => /^\s*(אבי צורי|צורי אבי)\s*$/.test(teacher || "") ? "צורית" : "מעקבית";
   function setWho() {
     put($("#who"), ...(teacher ? [h("span", null, teacher), h("button", { on: { click: logout } }, "יציאה")] : []));
+    const b = brandOf(), el = document.querySelector(".brand span");
+    if (el) el.textContent = b;
+    document.title = b;
   }
   function logout() { token = teacher = null; office = false; officeBt = ""; diaryOn = false; store.del("tp_bt"); store.del("tp_diary"); store.del("tp_token"); store.del("tp_teacher"); store.del("tp_office"); pref.del("fl"); pref.del("filt"); pref.del("sf"); setWho(); showLogin(); }
 
@@ -441,8 +446,10 @@
     const flashEl = flash ? h("div.flash", null, h("span", null, flash),
       h("button.linkbtn", { type: "button", on: { click: e => e.currentTarget.parentNode.remove() } }, "✕")) : null;
     flash = null;
-    put($("#main"), 
-      h("h1", null, "שלום, ", h("span.accent", null, teacher || "")),
+    // the mail icon beside the name: the requests to the office, with the number still open
+    const mail = h("button.mail.hidden", { type: "button", "aria-label": "הבקשות שלי למשרד", title: "הבקשות שלי למשרד", on: { click: () => setView("req") } });
+    put($("#main"),
+      h("div.hello", null, h("h1", null, "שלום, ", h("span.accent", null, teacher || "")), mail),
       h("p.lead", null, "ההיעדרויות שלך מתחילת שנת הלימודים"),
       tabsBar("abs"),
       flashEl,
@@ -459,20 +466,29 @@
     const live = mine.filter(x => !isClosed(x));
     const upcoming = live.filter(x => (x.to || x.from) >= today).sort((a, b) => a.from.localeCompare(b.from) || a.fromHour - b.fromHour);
     const past = mine.filter(x => (x.to || x.from) < today || isClosed(x));
+    const noNote = live.filter(needsNote).sort((a, b) => a.from.localeCompare(b.from));
+    const openFixes = fixes.filter(f => f.status !== "טופל").length;
 
     // year summary
     const done = live.filter(x => x.from <= today);
     const sumDays = done.reduce((a, x) => a + daysOf({ from: x.from, to: (x.to || x.from) < today ? x.to : today }), 0);
     const full = done.filter(x => x.fromHour === 1 && x.toHour === 10).length;
-    const noNote = live.filter(needsNote);
     const stats = h("div.stats", null,
       h("div.stat", null, h("b", null, sumDays), h("span", null, "ימי היעדרות השנה")),
       h("div.stat", null, h("b", null, done.length - full), h("span", null, "מהם חלקי יום")),
-      h("button.stat", { type: "button", class: noNote.length ? "warn" : "", on: { click: () => {
-        filt.missing = !!noNote.length; filt.month = filt.reason = filt.source = ""; paintHistory(); hist.scrollIntoView({ behavior: "smooth" });
-      } } }, h("b", null, noNote.length), h("span", null, "בלי אישור מחלה")));
+      h("button.stat", { type: "button", class: noNote.length ? "warn" : "", on: { click: () => { setView("up"); } } },
+        h("b", null, noNote.length), h("span", null, "בלי אישור מחלה")));
 
-    // history filters
+    // the mail icon
+    if (fixes.length) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+      svg.innerHTML = '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7.5 7.5 6 7.5-6"/>';
+      put(mail, svg, openFixes ? h("span.mail-n", null, openFixes) : null);
+      mail.classList.remove("hidden");
+    }
+
+    // history filters (the "since the start of the year" view)
     const months = [...new Set(past.map(x => x.from.slice(0, 7)))].sort().reverse();
     const reasons = [...new Set(mine.map(x => x.reason).filter(Boolean))];
     const hist = h("div.slips");
@@ -481,51 +497,47 @@
       if (filt.month && !months.includes(filt.month)) filt.month = "";      // a month that no longer exists
       if (filt.reason && !reasons.includes(filt.reason)) filt.reason = "";
       pref.set("filt", { month: filt.month, reason: filt.reason, source: filt.source });
-      const act = [filt.month, filt.reason, filt.source, filt.missing].filter(Boolean).length;
+      filt.missing = false;
+      const act = [filt.month, filt.reason, filt.source].filter(Boolean).length;
       put(bar, filterBox(act,
         fsel("חודש", filt, "month", [["", "כל החודשים"], ...months.map(m => { const d = parseISO(m + "-01"); return [m, `${MONTHS[d.getMonth()]} ${d.getFullYear()}`]; })], paintHistory),
         reasons.length > 1 ? fsel("סיבה", filt, "reason", [["", "הכל"], ...reasons.map(x => [x, x])], paintHistory) : null,
-        fsel("עדכן", filt, "source", [["", "הכל"], ["המורה", "אני"], ["המשרד", "המשרד"]], paintHistory),
-        h("label.fsel", null, h("span.flabel", null, "אישור מחלה"),
-          h("select.input.sel", { on: { change: e => { filt.missing = e.target.value === "missing"; paintHistory(); } } },
-            h("option", { value: "" }, "הכל"), h("option", { value: "missing", selected: filt.missing }, "רק בלי אישור")))));
+        fsel("עדכן", filt, "source", [["", "הכל"], ["המורה", "אני"], ["המשרד", "המשרד"]], paintHistory)));
       const rows = past.filter(x => (!filt.month || x.from.startsWith(filt.month)) && (!filt.reason || x.reason === filt.reason)
-        && (!filt.source || x.source === filt.source) && (!filt.missing || needsNote(x)));
-      const shown = filt.missing ? rows.concat(upcoming.filter(needsNote)) : rows;
-      put(hist, ...(shown.length ? shown.map(slip) : [h("div.empty", null, past.length ? "אין היעדרויות שמתאימות לסינון" : "אין עדיין היעדרויות קודמות השנה")]));
+        && (!filt.source || x.source === filt.source));
+      put(hist, ...(rows.length ? rows.map(slip) : [h("div.empty", null, past.length ? "אין היעדרויות שמתאימות לסינון" : "אין עדיין היעדרויות קודמות השנה")]));
     }
     paintHistory();
-    // missing sick notes: one tap to attach (one file may cover several days)
-    const banner = noNote.length ? h("div.banner", null,
-      h("div", null, h("b", null, "חסר אישור מחלה"), " ל־",
-        noNote.slice().sort((a, b) => a.from.localeCompare(b.from)).slice(0, 4).map(x => dm(x.from)).join(", "),
-        noNote.length > 4 ? ` ועוד ${noNote.length - 4}` : ""),
-      h("button.btn.primary", { on: { click: () => showAttach(noNote[0]) } }, "לצירוף")) : null;
-    const openFixes = fixes.filter(f => f.status !== "טופל").length;
-    const reqs = fixes.length ? [h("details.fixes-box", null,
-      h("summary", null, h("span", null, "הבקשות שלי למשרד"),
-        h("span.count", null, openFixes ? `${openFixes} בטיפול` : `${fixes.length}`)),
-      h("div.fixes", null, fixes.slice(0, 8).map(fixCard)))] : [];
-    const fillsLink = h("button.fills-link.hidden", { type: "button", on: { click: showFills } });
-    (async () => {      // loaded after the page is shown, so the home screen is not slowed down
-      try {
-        const f = fillsCache = await call("myFills");
-        const t = f.today || today, m = t.slice(0, 7), rows = f.rows || [];
-        const nowN = rows.filter(x => x.date <= t && x.date.startsWith(m)).length, soon = rows.filter(x => x.date > t).length;
-        if (!nowN && !soon) return;
-        put(fillsLink, h("span", null, "מילוי מקום"), h("b", null, `${nowN} שעות החודש`),
-          soon ? h("span.tag.soon", null, `${soon} קרובות`) : null, h("span.go", null, "‹"));
-        fillsLink.classList.remove("hidden");
-      } catch (e) { /* the tab itself will explain */ }
-    })();
-    put(body, 
-      banner,
+
+    // the three views: what is coming (what needs care first) | since the start of the year | my requests
+    let view = "up";
+    const seg = h("div.tabs.sub", { role: "tablist", "aria-label": "תצוגה" });
+    const panel = h("div");
+    const VIEWS = [["up", "קרובות"], ["year", "מתחילת שנה"], ["req", "הבקשות שלי"]];
+    function setView(v) { view = v; paintSeg(); paintPanel(); }
+    function paintSeg() {
+      put(seg, VIEWS.map(([k, t]) => h("button.tab", { type: "button", role: "tab", "aria-selected": view === k ? "true" : "false", class: view === k ? "on" : "",
+        on: { click: () => setView(k) } }, t, k === "up" && noNote.length ? h("span.cnt.bad", { title: "בלי אישור מחלה" }, noNote.length) : null,
+        k === "req" && openFixes ? h("span.cnt", null, openFixes) : null)));
+    }
+    function paintPanel() {
+      if (view === "year") { put(panel, bar, hist); return; }
+      if (view === "req") {
+        put(panel, fixes.length ? h("div.fixes", null, fixes.slice(0, 20).map(fixCard)) : h("div.empty", null, "עוד לא שלחת בקשות למשרד. אפשר לבקש תיקון בכל היעדרות."));
+        return;
+      }
+      const todo = noNote, rest = upcoming.filter(x => !todo.includes(x));
+      put(panel,
+        todo.length ? h("section.todo", null, h("h2.sec.bad", null, "לטיפול", h("span.cnt.bad", null, todo.length)),
+          h("p.muted", null, "חסר אישור מחלה. אפשר לצרף אחד לכמה ימים."), h("div.slips", null, todo.map(slip))) : null,
+        h("h2.sec", null, "קרובות"),
+        rest.length ? h("div.slips", null, rest.map(slip)) : h("div.empty", null, todo.length ? "אין עוד היעדרויות קרובות." : "אין היעדרויות קרובות. 🌿"));
+    }
+    paintSeg(); paintPanel();
+    put(body,
       stats,
-      fillsLink,
-      ...reqs,
-      h("h2", null, "קרובות"),
-      upcoming.length ? h("div.slips", null, upcoming.map(slip)) : h("div.empty", null, "אין היעדרויות קרובות. 🌿"),
-      h("h2", null, "מתחילת השנה"), bar, hist,
+      seg,
+      panel,
       r.synced ? h("div.synced", null, `המצב במערכת עודכן לאחרונה: ${r.synced}`) : null,
       matchMedia("(display-mode: standalone)").matches ? null
         : h("div.synced", null, "טיפ: אפשר להוסיף את הדף למסך הבית בטלפון (שיתוף ← הוספה למסך הבית), ולפתוח אותו כמו אפליקציה."));
@@ -587,7 +599,7 @@
       x.note ? h("div.slip-note", null, x.note) : null,
       closed ? null : steps(x),
       noteRow,
-      myFix ? h("div.slip-fix", null, "בקשה למשרד: ", h("b", null, fixStatus(myFix)[0])) : null,
+      myFix ? h("div.slip-badges", null, h("span.badge.bad", null, `בקשה פתוחה למשרד · ${fixStatus(myFix)[0]}`)) : null,
       actions.length ? h("div.slip-actions", null, actions) : null);
   }
 
@@ -853,7 +865,7 @@
         h("div.row", { style: "justify-content:center;margin-top:8px" }, h("button.btn.link", { type: "button", on: { click: back } }, "חזרה"))));
   }
 
-  // ── covered lessons ("מילויי מקום") ────────────────────────────────────
+  // ── covered lessons ("מילוי מקום") ────────────────────────────────────
   const savedFl = pref.get("fl");
   const fl = Object.assign({ group: "month", type: "", when: "", cls: "", who: "" }, savedFl || {});
   let flInit = !!savedFl;   // false until this device has chosen something
@@ -863,8 +875,8 @@
 
   function tabsBar(active) {
     $("#main").classList.toggle("wide", active === "diary");
-    return h("nav.tabs", { role: "tablist" }, (office ? [["staff", "הצוות", showStaff], ["fills", "מילויי מקום", showFills]]
-      : [["abs", "ההיעדרויות שלי", showHome], ["fills", "מילויי מקום", showFills], ...(diaryOn ? [["diary", "היומן שלי", showDiary]] : [])]).map(([k, t, fn]) =>
+    return h("nav.tabs", { role: "tablist" }, (office ? [["staff", "הצוות", showStaff], ["fills", "מילוי מקום", showFills]]
+      : [...(diaryOn ? [["diary", "יומן כיתה", showDiary]] : []), ["abs", "היעדרויות", showHome], ["fills", "מילוי מקום", showFills]]).map(([k, t, fn]) =>
       h("button.tab", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : "",
         on: { click: () => { if (active !== k) fn(); } } }, t)));
   }
@@ -908,14 +920,14 @@
     // first time on this device: open on what is coming, if anything is
     if (!flInit && all.some(x => x.date > today)) { fl.when = "soon"; fl.group = "day"; }
     flInit = true;
-    const stats = h("div.stats", null,
-      h("div.stat", null, h("b", null, done.length), h("span", null, "שעות השנה")),
-      h("div.stat", null, h("b", null, done.filter(x => x.date.startsWith(month)).length), h("span", null, "החודש")),
-      h("div.stat", null, h("b", null, all.length - done.length), h("span", null, "קרובות")));
+    const stats = h("div.fstats", null,
+      h("div", null, h("b", null, done.length), h("span", null, "שעות השנה")),
+      h("div", null, h("b", null, done.filter(x => x.date.startsWith(month)).length), h("span", null, "החודש")),
+      h("div", null, h("b", null, all.length - done.length), h("span", null, "קרובות")));
     const uniq = k => [...new Set(all.map(x => x[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
     const classes = uniq("classes"), whos = uniq("instead");
     const types = [...new Set(all.map(x => x.type))];
-    const bar = h("div.filters"), list = h("div.groups");
+    const bar = h("div.fpanel-bar"), list = h("div.groups");
 
     function groupOf(x) {
       switch (fl.group) {
@@ -934,11 +946,11 @@
       pref.set("fl", { group: fl.group, when: fl.when, type: fl.type, cls: fl.cls, who: fl.who });
       const opt = (key, label, values) => values.length < 2 ? null : fsel(label, fl, key, [["", "הכל"], ...values.map(v => [v, v])], paint);
       const act = [fl.when, fl.type, fl.cls, fl.who].filter(Boolean).length;
-      put(bar,
+      put(bar, h("div.fgrid", null,
         fsel("סיכום לפי", fl, "group", GROUPS, paint),
-        filterBox(act,
-          fsel("מתי", fl, "when", [["", "הכל"], ["past", "שהיו"], ["soon", "קרובות"]], paint),
-          opt("type", "סוג", types), opt("cls", "כיתה", classes), opt("who", "במקום מי", whos)));
+        fsel("מתי", fl, "when", [["", "הכל"], ["past", "שהיו"], ["soon", "קרובות"]], paint),
+        opt("type", "סוג", types), opt("cls", "כיתה", classes), opt("who", "במקום מי", whos)),
+        act ? h("button.linkbtn", { type: "button", on: { click: () => { fl.when = fl.type = fl.cls = fl.who = ""; paint(); } } }, "ניקוי הסינון") : null);
       const rows = all.filter(x => (!fl.type || x.type === fl.type) && (!fl.cls || x.classes === fl.cls) && (!fl.who || x.instead === fl.who)
         && (!fl.when || (fl.when === "past" ? x.date <= today : x.date > today)));
       const groups = new Map();
@@ -952,7 +964,7 @@
           h("div.glist", null, g.rows.map(x => fillRow(x, today))))) : [h("div.empty", null, "אין שעות שמתאימות לסינון")]));
     }
     paint();
-    put(body, stats, bar, list,
+    put(body, h("section.fpanel", null, stats, bar), list,
       h("p.synced", null, "הנתונים לקוחים ממערכת שוטף. אם משהו לא נראה נכון, לחץ על \"יש טעות?\" ליד השורה."),
       r.synced ? h("div.synced", null, `המצב במערכת עודכן לאחרונה: ${r.synced}`) : null);
   }
@@ -1250,7 +1262,7 @@
     const src = "diary/index.html" + (dev.get("dt") ? "?" + new URLSearchParams({ bot: dev.get("bot") || "", dt: dev.get("dt") }) : "");
     put($("#main"), tabsBar("diary"),
       DEMO && !dev.get("dt") ? h("div.empty", null, "היומן האישי לא זמין במצב הדגמה.")
-        : h("iframe.dy-frame", { src, title: "היומן שלי", loading: "eager" }));
+        : h("iframe.dy-frame", { src, title: "יומן כיתה", loading: "eager" }));
   }
 
   // ── demo data (?demo=1) ──────────────────────────────────────────────

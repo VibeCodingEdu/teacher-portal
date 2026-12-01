@@ -4,13 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0e5c4f">
-  <title>היומן שלי</title>
+  <title>יומן כיתה</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <script>try{var t=localStorage.getItem("diaryTheme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
   <link rel="stylesheet" href="style.css">
 
 <style>
 /* teacher mode: the portal around it provides the header and the tabs; only the week and the lesson report remain */
-.top, .tabs, #view-absences, #view-tt, #view-fills, #themeBtn { display: none !important; }
+.top, .tabs, #view-absences, #view-tt, #view-fills, #view-dash, #themeBtn { display: none !important; }
 main { padding-top: 6px !important; padding-bottom: 28px !important; }
 #dyConnect { z-index: 60; }
 </style>
@@ -18,7 +20,7 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
 <body>
   <div id="login" class="login hidden">
     <form class="login-card" id="loginForm">
-      <div class="brand big"><svg class="nib" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 6.5 9.2l1.3 7.3L12 21.5l4.2-5 1.3-7.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 13.2V21" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="11.4" r="1.6" fill="currentColor"/></svg><span>יומן מורה</span></div>
+      <div class="brand big"><svg class="nib" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.2" width="14" height="17" rx="3.6"/><circle cx="12" cy="2.4" r=".9" fill="currentColor" stroke="none"/><path d="M8.4 9.4l1.6 1.6 3-3.4"/><path d="M8.4 17.4c2.4 0 3.6-2.8 7-3.8"/><path d="M13.4 12.9l2.2.6-.6 2.2"/></svg><span>פארית</span></div>
       <p class="muted">כניסה לממשק</p>
       <input id="password" type="password" autocomplete="current-password" placeholder="סיסמה" required>
       <button class="btn primary wide" type="submit">כניסה</button>
@@ -28,12 +30,13 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
 
   <div id="app" class="hidden">
     <header class="top">
-      <div class="brand"><svg class="nib" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 6.5 9.2l1.3 7.3L12 21.5l4.2-5 1.3-7.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 13.2V21" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="11.4" r="1.6" fill="currentColor"/></svg><span>יומן מורה</span></div>
+      <div class="brand"><svg class="nib" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.2" width="14" height="17" rx="3.6"/><circle cx="12" cy="2.4" r=".9" fill="currentColor" stroke="none"/><path d="M8.4 9.4l1.6 1.6 3-3.4"/><path d="M8.4 17.4c2.4 0 3.6-2.8 7-3.8"/><path d="M13.4 12.9l2.2.6-.6 2.2"/></svg><span>פארית</span></div>
       <nav class="tabs" role="tablist" aria-label="מסכים">
         <button class="tab active" data-view="week" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8.5 4.5v-2M15.5 4.5v-2M8 14h2M14 14h2"/></svg><span class="t-full">מערכת ויומן</span><span class="t-short">יומן</span></button>
         <button class="tab" data-view="absences" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.5" cy="8.5" r="3.5"/><path d="M3.5 20c.4-3.4 2.9-5.5 6-5.5s5.6 2.1 6 5.5M16.5 8.5h5"/></svg><span class="t-full">היעדרויות מורים</span><span class="t-short">היעדרויות</span></button>
         <button class="tab" data-view="tt" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="t-full">מערכת שעות</span><span class="t-short">שעות</span></button>
-        <button class="tab" data-view="sum" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg><span class="t-full">ריכוז התנהגות</span><span class="t-short">ריכוז</span></button>
+        <button class="tab" data-view="dash" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 12V3.5M12 12l6 6"/></svg><span class="t-full">מבט על</span><span class="t-short">מבט על</span></button>
+        <button class="tab" data-view="sum" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg><span class="t-full">תמונת מצב</span><span class="t-short">מצב</span></button>
         <button class="tab" data-view="fills" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h13l-3-3M19 16H6l3 3"/></svg><span class="t-full">מילויי מקום</span><span class="t-short">מילויים</span></button>
       </nav>
       <div class="who" id="who"></div>
@@ -49,7 +52,7 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
             <button class="icon-btn" id="nextWeek" title="שבוע הבא" aria-label="שבוע הבא"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
           </div>
           <button class="btn ghost" id="thisWeek">היום</button>
-          <button class="btn ghost sum-open" id="sumOpen" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>ריכוז</button>
+          <button class="btn ghost sum-open" id="sumOpen" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>תמונת מצב</button>
           <div class="legend">
             <span><i class="mark-st done"></i>דוח הוזן</span>
             <span><i class="mark-st todo"></i>ממתין לדוח</span>
@@ -103,8 +106,13 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
           <span><i class="lg absent"></i>נעדר</span>
         </div>
       </section>
+      <section id="view-dash" class="view hidden">
+        <h1 class="week-title">מבט על</h1>
+        <div id="dashBar" class="smx-bar"></div>
+        <div id="dashOut"></div>
+      </section>
       <section id="view-sum" class="view hidden">
-        <div class="smx-head"><button class="btn ghost" id="sumBack" type="button">חזרה ליומן</button><h1 class="week-title">ריכוז התנהגות</h1></div>
+        <div class="smx-head"><button class="btn ghost" id="sumBack" type="button">חזרה ליומן</button><h1 class="week-title">תמונת מצב</h1></div>
         <div id="sumBar" class="smx-bar"></div>
         <div id="sumOut"></div>
       </section>

@@ -1,4 +1,4 @@
-/* יומן מורה: weekly schedule, lesson diary, absences and substitutes.
+/* פארית: weekly schedule, lesson diary, absences and substitutes.
    Talks to the bot's own server (/api/...). No framework. */
 (() => {
   "use strict";
@@ -58,6 +58,7 @@
     trash: '<path d="M5 7h14M10 7V4.5h4V7M7 7l1 12h8l1-12M10.5 11v5M13.5 11v5"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
+    more: '<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>',
     note: '<path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M14.5 3.5V7.5H18.5M9 12h6.5M9 15.5h6.5"/>',
   };
   function icon(name) {
@@ -378,11 +379,12 @@
 
   function showView(v) {
     document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.dataset.view === v));
-    for (const n of ["week", "absences", "tt", "fills", "sum"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
+    for (const n of ["week", "absences", "tt", "fills", "sum", "dash"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
     if (v === "fills") loadFills();
     if (v === "absences") loadAbsences();
     if (v === "tt") loadTT();
     if (v === "sum") loadSummary();
+    if (v === "dash") loadDash();
   }
 
   async function loadSummary() {
@@ -400,14 +402,14 @@
     paintSumBar();
     if (sm.data) paintSum();
     else if (sm.picked.size) smRefresh(true);
-    else out.replaceChildren(h("div.empty-state", null, "בחרו כיתות או קבוצות כדי לראות ריכוז"));
+    else out.replaceChildren(h("div.empty-state", null, "בחרו כיתות או קבוצות כדי לראות תמונת מצב"));
   }
   let smSeq = 0, smTimer = 0;
   /** The selection or the period changed: read again (soon), and keep what is on screen until the new numbers arrive. */
   function smRefresh(now) {
     clearTimeout(smTimer);
     if (!sm.picked.size) { smSeq++; sm.data = null; sm.busy = ""; $("#sumOut").classList.remove("smx-busy"); paintStatus();
-      $("#sumOut").replaceChildren(h("div.empty-state", null, "בחרו כיתות או קבוצות כדי לראות ריכוז")); return; }
+      $("#sumOut").replaceChildren(h("div.empty-state", null, "בחרו כיתות או קבוצות כדי לראות תמונת מצב")); return; }
     sm.busy = "מעדכן…"; paintStatus();
     if (sm.data) $("#sumOut").classList.add("smx-busy");
     smTimer = setTimeout(fetchSummary, now ? 0 : 900);
@@ -677,7 +679,7 @@
     const q = v => `"${String(v).replace(/"/g, '""')}"`;
     const lines = [["תלמיד", "כיתה", "שיעורים", ...types, "הערות מעקב"].map(q).join(",")];
     for (const r of rows) lines.push([r.s, r.c, r.l, ...r.byT, r.n === null ? "" : r.n].map(q).join(","));
-    const a = h("a", { href: URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" })), download: `ריכוז-${sm.from}-${sm.to}.csv` });
+    const a = h("a", { href: URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" })), download: `תמונת-מצב-${sm.from}-${sm.to}.csv` });
     document.body.append(a); a.click(); a.remove(); toast("✓ הקובץ ירד");
   }
   $("#sumBack").onclick = () => showView("week");
@@ -772,6 +774,163 @@
     }
     paintBar();
     if (!fills.data) fetchRows(); else paintOut();
+  }
+
+  // ── מבט על: a dashboard of absences and covered lessons (the whole school) ─────────────────
+  const db = { range: "year", from: "", to: "", data: null, seq: 0, f: { t: "", r: "", c: "", m: "", w: "" }, all: false };
+  const R_COLOR = { "מחלה": "#c23b3b", "מחלת ילד": "#e0812b", "אחר": "#8a94a0", "הצהרה": "#7a56c8", "הרצאה": "#2c9aa8", "חופשה": "#1f9d6b" };
+  const R_FALL = ["#a05a8c", "#5a8f3d", "#3d7fa0", "#a0813d", "#b59a1a", "#4a6fe0"];
+  const rColor = r => R_COLOR[r] || R_FALL[[...r].reduce((a, c) => a + c.charCodeAt(0), 0) % R_FALL.length];
+
+  function dashRange(k) {
+    const t = todayISO();
+    if (k === "month") return monthRange(0);
+    if (k === "prev") return monthRange(-1);
+    if (k === "year") return [schoolYearStart(), t];
+    if (k === "all") return [schoolYearStart(), `${Number(schoolYearStart().slice(0, 4)) + 1}-06-30`];
+    return [db.from, db.to];
+  }
+  function loadDash() {
+    if (!db.from) [db.from, db.to] = dashRange(db.range);
+    paintDashBar();
+    if (!db.data) fetchDash(); else paintDash();
+  }
+  function paintDashBar() {
+    const bar = $("#dashBar");
+    const chip = (k, t) => h("button.chip", { type: "button", class: db.range === k ? "on" : "", on: { click: () => {
+      db.range = k; if (k !== "custom") [db.from, db.to] = dashRange(k); db.data = null; paintDashBar(); if (k !== "custom") fetchDash(); } } }, t);
+    const dates = db.range === "custom" ? h("div.fills-dates", null,
+      datePicker({ value: db.from, allowSat: true, label: "מתאריך", onPick: d => { db.from = d; if (db.to < d) db.to = d; paintDashBar(); fetchDash(); } }),
+      datePicker({ value: db.to, allowSat: true, label: "עד", onPick: d => { db.to = d; if (db.from > d) db.from = d; paintDashBar(); fetchDash(); } })) : null;
+    put(bar, h("div.chips", null, chip("month", "החודש"), chip("prev", "חודש קודם"), chip("year", "מתחילת השנה"), chip("all", "כל השנה"), chip("custom", "תאריכים")), dates,
+      db.busy ? h("span.smx-status", { role: "status" }, "מעדכן…") : null);
+  }
+  async function fetchDash() {
+    const my = ++db.seq, out = $("#dashOut");
+    db.busy = true; paintDashBar();
+    if (!db.data) out.replaceChildren(loading("קורא את ההיעדרויות והמילויים משוטף… זה יכול לקחת כמה שניות"));
+    else out.classList.add("smx-busy");
+    try {
+      const r = await api(`/api/dashboard?from=${db.from}&to=${db.to}`);
+      if (my !== db.seq) return;
+      db.data = r; db.f = { t: "", r: "", c: "", m: "", w: "" };
+    } catch (err) {
+      if (my !== db.seq) return;
+      db.busy = false; db.data = null; out.classList.remove("smx-busy"); paintDashBar();
+      out.replaceChildren(h("div.empty-state", null, err.message)); return;
+    }
+    db.busy = false; out.classList.remove("smx-busy"); paintDashBar(); paintDash();
+  }
+
+  function paintDash() {
+    const out = $("#dashOut"), D = db.data;
+    if (!D) return;
+    const F = db.f;
+    const wd = iso_ => parseISO(iso_).getDay();
+    const lessonInfo = l => objInfo({ label: l, group: true });
+    // every row once, with its class and subject
+    const lessons = D.lessons.map(x => { const i = lessonInfo(x.l); return { ...x, c: i.cls || "—", m: i.subject || "—", w: wd(x.d) }; });
+    const fills = D.fills.map(x => ({ ...x, w: wd(x.d) }));
+    const days = D.days.map(x => ({ ...x, w: wd(x.d) }));
+    const uniq = (arr, k) => [...new Set(arr.map(x => x[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "he"));
+    const okDay = x => (!F.t || x.t === F.t) && (!F.r || x.r === F.r) && (F.w === "" || String(x.w) === F.w);
+    const okLes = x => okDay(x) && (!F.c || x.c === F.c) && (!F.m || x.m === F.m);
+    const okFill = x => (!F.c || x.c === F.c) && (!F.m || x.m === F.m) && (F.w === "" || String(x.w) === F.w) && (!F.t || x.i === F.t) ;
+    const dd = days.filter(okDay), ll = lessons.filter(okLes), ff = fills.filter(okFill);
+    if (!days.length && !fills.length) { out.replaceChildren(h("div.empty-state", null, "אין היעדרויות או מילויי מקום בתקופה הזו")); return; }
+
+    const sel = (key, label, vals, fmt = v => v) => vals.length > 1 ? h("select.smx-sel", { "aria-label": label, class: F[key] ? "set" : "",
+      on: { change: e => { F[key] = e.target.value; paintDash(); } } }, h("option", { value: "" }, label), vals.map(v => h("option", { value: String(v), selected: F[key] === String(v) }, fmt(v)))) : null;
+    const filters = h("div.smx-fbar", null, h("span.muted", null, "סינון:"),
+      sel("t", "כל המורים", uniq(days, "t")), sel("r", "כל הסיבות", uniq(days, "r")), sel("c", "כל הכיתות", uniq(lessons, "c")),
+      sel("m", "כל המקצועות", uniq(lessons, "m")), sel("w", "כל הימים", [0, 1, 2, 3, 4, 5], v => DAYS[v]),
+      Object.values(F).some(Boolean) ? h("button.smx-clear", { type: "button", on: { click: () => { db.f = { t: "", r: "", c: "", m: "", w: "" }; paintDash(); } } }, "ניקוי סינון") : null);
+
+    // numbers
+    const nLes = ll.length, nFil = ll.filter(x => x.f).length, pct = nLes ? Math.round(nFil / nLes * 100) : 0;
+    const miss = dd.filter(x => x.k === false).length;
+    const stat = (n, t, c) => h("div.stat", null, h("b", { style: c ? `color:${c}` : "" }, n), h("span", null, t));
+    const stats = h("div.sm-stats", null, stat(dd.length, "ימי היעדרות"), stat(new Set(dd.map(x => x.t)).size, "מורים נעדרו"),
+      stat(nLes, "שיעורים בלי המורה"), stat(`${pct}%`, `כיסוי (${nFil} מולאו)`, pct >= 90 ? "#1f9d6b" : pct >= 70 ? "#e0812b" : "#c23b3b"),
+      stat(ff.length, "שעות מילוי מקום"), miss ? stat(miss, "בלי אישור מחלה", "#c23b3b") : null);
+
+    // reasons: donut
+    const rs = new Map(); dd.forEach(x => rs.set(x.r, (rs.get(x.r) || 0) + 1));
+    const rArr = [...rs].sort((a, b) => b[1] - a[1]), rTot = dd.length, R = 52, C = 2 * Math.PI * R;
+    let acc = 0;
+    const donut = sv("svg", { viewBox: "0 0 140 140", class: "sm-donut", role: "img", "aria-label": "ימי היעדרות לפי סיבה" },
+      sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: "var(--line)", "stroke-width": 20 }),
+      ...rArr.map(([r, n]) => { const len = n / rTot * C, c = sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: rColor(r), "stroke-width": 20,
+        "stroke-dasharray": `${len} ${C - len}`, "stroke-dashoffset": -acc, transform: "rotate(-90 70 70)" }); acc += len; return c; }),
+      sv("text", { x: 70, y: 76, "text-anchor": "middle", class: "sm-donut-n" }, rTot));
+    const reasonCard = h("section.sm-card", null, h("h3", null, "לפי סיבה"), h("div.sm-pie", null, donut,
+      h("div.sm-legend", null, rArr.map(([r, n]) => h("div", null, h("i", { style: `background:${rColor(r)}` }), h("span", null, r), h("b", null, n), h("span.muted", null, `${Math.round(n / rTot * 100)}%`))))));
+
+    // months, stacked by reason
+    const mo = new Map(); dd.forEach(x => { const k = x.d.slice(0, 7); const m = mo.get(k) || mo.set(k, new Map()).get(k); m.set(x.r, (m.get(x.r) || 0) + 1); });
+    const mKeys = [...mo.keys()].sort(), mMax = Math.max(1, ...[...mo.values()].map(m => [...m.values()].reduce((a, b) => a + b, 0)));
+    const W = 52, H = 120;
+    const monthCard = h("section.sm-card", null, h("h3", null, "לפי חודש"), mKeys.length ? h("div.sm-scroll", null,
+      sv("svg", { viewBox: `0 0 ${Math.max(mKeys.length * W, 120)} ${H + 22}`, style: `width:${Math.max(mKeys.length * W, 120)}px;height:${H + 22}px`, class: "sm-trend", role: "img", "aria-label": "ימי היעדרות לפי חודש" },
+        ...mKeys.map((k, i) => { let y = H; const g = sv("g", null, sv("title", null, `${MONTHS[Number(k.slice(5)) - 1]}: ${[...mo.get(k)].map(([r, n]) => `${r} ${n}`).join(", ")}`));
+          for (const [r, n] of mo.get(k)) { const hh = n / mMax * (H - 28); y -= hh; g.append(sv("rect", { x: i * W + 8, y, width: W - 16, height: hh, rx: 3, fill: rColor(r) })); }
+          const tot = [...mo.get(k).values()].reduce((a, b) => a + b, 0);
+          g.append(sv("text", { x: i * W + W / 2, y: y - 4, "text-anchor": "middle", class: "sm-ax" }, tot));
+          g.append(sv("text", { x: i * W + W / 2, y: H + 15, "text-anchor": "middle", class: "sm-ax" }, MONTHS[Number(k.slice(5)) - 1])); return g; }))) : h("div.muted", null, "אין נתונים"));
+
+    // weekdays
+    const wdc = [0, 1, 2, 3, 4, 5].map(d => [DAYS[d], dd.filter(x => x.w === d).length]);
+    const wdCard = h("section.sm-card", null, h("h3", null, "לפי יום בשבוע"), bars(wdc, Math.max(1, ...wdc.map(x => x[1]))));
+
+    // who is absent most
+    const byT = new Map();
+    dd.forEach(x => { const o = byT.get(x.t) || byT.set(x.t, { t: x.t, days: 0, les: 0, fil: 0, r: new Map() }).get(x.t); o.days++; o.r.set(x.r, (o.r.get(x.r) || 0) + 1); });
+    ll.forEach(x => { const o = byT.get(x.t); if (o) { o.les++; o.fil += x.f; } });
+    const tArr = [...byT.values()].sort((a, b) => b.days - a.days || b.les - a.les || a.t.localeCompare(b.t, "he"));
+    const tMax = Math.max(1, ...tArr.map(x => x.days)), shown = db.all ? tArr : tArr.slice(0, 12);
+    const whoCard = h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, `מי נעדר הכי הרבה (${tArr.length} מורים)`),
+        tArr.length > 12 ? h("button.chip", { type: "button", on: { click: () => { db.all = !db.all; paintDash(); } } }, db.all ? "הצגת הראשונים בלבד" : "הצגת כולם") : null),
+      h("div.sm-scroll", null, h("table.sm-table", null,
+        h("thead", null, h("tr", null, h("th", null, "מורה"), h("th", null, "ימי היעדרות"), h("th"), h("th", null, "שיעורים"), h("th", null, "לא מולאו"), h("th", null, "סיבות"))),
+        h("tbody", null, shown.map(x => h("tr", null, h("td", null, x.t), h("td", null, x.days),
+          h("td.dbar", null, h("span.sb-t", null, h("i", { style: `width:${Math.max(3, x.days / tMax * 100)}%` }))),
+          h("td", null, x.les), h("td", { class: x.les - x.fil ? "" : "zero" }, x.les - x.fil),
+          h("td", null, [...x.r].sort((a, b) => b[1] - a[1]).map(([r, n]) => h("span.dchip", { style: `--c:${rColor(r)}` }, `${r} ${n}`)))))))),
+      h("p.muted.sm-foot", null, "הנתונים לפי שוטף, בתקופה ובסינון שנבחרו. ימי היעדרות כוללים כל סיבה."));
+
+    // when lessons stay without a substitute: day x hour
+    const un = ll.filter(x => !x.f), grid = new Map(); let gmax = 0;
+    un.forEach(x => { const k = x.w + "-" + x.h; grid.set(k, (grid.get(k) || 0) + 1); gmax = Math.max(gmax, grid.get(k)); });
+    const hrs = [...new Set(un.map(x => x.h))].sort((a, b) => a - b), dDays = [0, 1, 2, 3, 4, 5];
+    const heat = h("section.sm-card", null, h("h3", null, `מתי נשארו שיעורים בלי ממלא מקום (${un.length})`),
+      hrs.length ? h("div.sm-heat", { style: `--cols:${dDays.length}` }, h("span"), dDays.map(d => h("span.hh", null, DAYS[d].slice(0, 3))),
+        hrs.flatMap(hr => [h("span.hh", null, `שעה ${hr}`), ...dDays.map(d => { const n = grid.get(d + "-" + hr) || 0;
+          return h("span.hc", { title: `${DAYS[d]} שעה ${hr}: ${n}`, style: n ? `background:color-mix(in srgb, var(--danger) ${Math.round(18 + n / gmax * 72)}%, transparent)` : "" }, n || ""); })]))
+        : h("div.muted", null, "כל השיעורים כוסו"));
+
+    // classes and subjects hit by absences
+    const cnt = (arr, key) => { const m = new Map(); arr.forEach(x => { const o = m.get(x[key]) || m.set(x[key], { n: 0, u: 0 }).get(x[key]); o.n++; o.u += x.f ? 0 : 1; }); return [...m].sort((a, b) => b[1].n - a[1].n); };
+    const pair = (arr, lim) => { const mx = Math.max(1, ...arr.map(x => x[1].n)); return h("div.sm-bars", null, arr.slice(0, lim).map(([k, o]) => h("div.sm-bar", null,
+      h("span.sb-l", { title: k }, k), h("span.sb-t", null, h("i", { style: `width:${Math.max(2, o.n / mx * 100)}%` })), h("b", null, o.u ? `${o.n} · ${o.u} בלי` : o.n)))); };
+    const clsCard = h("section.sm-card", null, h("h3", null, "כיתות שנפגעו (שיעורים בלי המורה)"), pair(cnt(ll, "c"), 10));
+    const subjCard = h("section.sm-card", null, h("h3", null, "מקצועות שנפגעו"), pair(cnt(ll, "m"), 10));
+
+    // who covered the most
+    const fc = new Map(); ff.forEach(x => fc.set(x.u, (fc.get(x.u) || 0) + 1));
+    const fArr = [...fc].sort((a, b) => b[1] - a[1]), fMax = Math.max(1, ...fArr.map(x => x[1]));
+    const coverCard = h("section.sm-card", null, h("h3", null, `מי מילא הכי הרבה מקום (${ff.length} שעות)`), fArr.length ? bars(fArr.slice(0, 12), fMax) : h("div.muted", null, "אין מילויים"));
+
+    // weeks
+    const wk = new Map(); dd.forEach(x => { const k = weekKey(x.d); wk.set(k, (wk.get(k) || 0) + 1); });
+    const wKeys = [...wk.keys()].sort(), wMax = Math.max(1, ...wk.values());
+    const Wd = 30, Hd = 100;
+    const weekCard = h("section.sm-card", null, h("h3", null, "ימי היעדרות לפי שבוע"), wKeys.length ? h("div.sm-scroll", null,
+      sv("svg", { viewBox: `0 0 ${Math.max(wKeys.length * Wd, 120)} ${Hd + 20}`, style: `width:${Math.max(wKeys.length * Wd, 120)}px;height:${Hd + 20}px`, class: "sm-trend", role: "img", "aria-label": "ימי היעדרות לפי שבוע" },
+        ...wKeys.map((k, i) => { const n = wk.get(k), hh = n / wMax * (Hd - 8);
+          return sv("g", null, sv("title", null, `שבוע ${dm(k)}: ${n}`), sv("rect", { x: i * Wd + 5, y: Hd - hh, width: Wd - 10, height: hh, rx: 3, fill: "var(--accent)" }),
+            sv("text", { x: i * Wd + Wd / 2, y: Hd + 13, "text-anchor": "middle", class: "sm-ax" }, dm(k).slice(0, 5))); }))) : h("div.muted", null, "אין נתונים"));
+
+    $("#dashOut").replaceChildren(filters, stats, h("div.sm-grid", null, monthCard, reasonCard, wdCard, weekCard, heat, clsCard, subjCard, coverCard), whoCard);
   }
 
   // ── week ─────────────────────────────────────────────────────────────
@@ -1781,12 +1940,29 @@
   }
 
   /** One absence on one day: who, what, how much is covered, and what can be done. */
+  /** The less common actions of an absence (edit, delete) in a small menu, away from the main buttons. */
+  function openAbsMenu(btn, items) {
+    document.querySelectorAll(".abs-menu").forEach(m => m.remove());
+    const menu = h("div.abs-menu", { role: "menu" }, items.map(([label, ic, fn, danger]) =>
+      h("button", { type: "button", role: "menuitem", class: danger ? "danger" : "", on: { click: () => { close(); fn(); } } }, icon(ic), label)));
+    const close = () => { menu.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc, true); };
+    const away = e => { if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); };
+    const esc = e => { if (e.key === "Escape") close(); };
+    document.body.append(menu);
+    const r = btn.getBoundingClientRect();
+    menu.style.top = `${Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8)}px`;
+    menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
+    document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc, true);
+    menu.querySelector("button").focus();
+  }
   function absRow(x, showDate) {
     const a = { id: x.id, teacher: x.teacher, fromHour: x.fromHour, toHour: x.toHour, reason: x.reason, note: x.note };
     const total = x.lessons || 0, filled = x.filled || 0, left = total - filled, hp = hebParts(parseISO(x.date));
     return h("article.card.slip.abs", null,
       showDate ? h("div.abs-date", null, `${dayName(x.date)} ${dm(x.date)}${hp ? ` · ${hp.day} ב${hp.month}` : ""}`) : null,
-      h("div.abs-head", null, h("h3", null, x.teacher), noteBadge(x)),
+      h("div.abs-head", null, h("h3", null, x.teacher), noteBadge(x),
+        h("button.icon-btn.more", { type: "button", "aria-label": "עוד פעולות", "aria-haspopup": "menu", title: "עוד פעולות",
+          on: { click: e => openAbsMenu(e.currentTarget, [["עריכה", "pencil", () => openEdit(a, x.date)], ["מחיקה", "trash", () => removeAbsence(a, x.date), true]]) } }, icon("more"))),
       h("div.meta", null, h("span", null, hoursLabel(a)), h("span", null, x.reason)),
       x.note ? h("div.abs-note", null, x.note) : null,
       total ? h("div.subs", null,
@@ -1797,8 +1973,7 @@
         left ? h("button.btn.primary.grow", { type: "button", on: { click: () => openSubs(a, x.date) } }, "שיבוץ מחליפים") : null,
         h("button.btn", { type: "button", class: left ? "" : "grow", on: { click: () => openSummary(a, x.date) } }, left ? "סיכום" : "סיכום שיבוצים"),
         x.sickNote === undefined ? null : h("button.btn", { type: "button", on: { click: () => attachSickNote(x) } }, x.sickNote ? "קובץ נוסף" : "צירוף אישור"),
-        h("button.icon-btn", { type: "button", "aria-label": "עריכה", title: "עריכה", on: { click: () => openEdit(a, x.date) } }, icon("pencil")),
-        h("button.icon-btn.danger", { type: "button", "aria-label": "מחיקה", title: "מחיקה", on: { click: () => removeAbsence(a, x.date) } }, icon("trash"))));
+        null));
   }
 
   function paintAbsences() {

@@ -51,7 +51,7 @@ main { max-width: 640px; margin: 0 auto; padding: 8px 18px 60px; }
 h1 { font-size: clamp(1.9rem, 7vw, 2.6rem); line-height: 1.05; letter-spacing: -0.03em; font-weight: 800; margin: 14px 0 6px; }
 h1 .accent { color: var(--accent); font-family: var(--display); }
 .lead { color: var(--muted); margin: 0 0 18px; }
-h2 { font-size: 1.15rem; letter-spacing: -0.015em; margin: 26px 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--ink); }
+h2 { font-size: 1.15rem; letter-spacing: -0.015em; margin: 26px 0 10px; }
 
 .page { background: var(--sheet); border-radius: 18px; box-shadow: var(--shadow); padding: 20px 18px; }
 .field { margin-bottom: 18px; }
@@ -341,3 +341,32 @@ main.wide { max-width: 1400px; }
 .top .icon-btn { width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); flex: none; }
 .top .icon-btn svg { width: 18px; height: 18px; }
 .top .icon-btn:hover { border-color: var(--ink-2); }
+
+/* ── מעקבית: the home screen (v2) ─────────────────────────────────── */
+.hello { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hello h1 { margin-inline-end: 0; }
+.mail { position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--sheet); color: var(--ink-2); box-shadow: var(--shadow);
+  display: grid; place-items: center; cursor: pointer; margin-top: 8px; }
+.mail svg { width: 22px; height: 22px; }
+.mail:active { transform: scale(.95); }
+.mail-n { position: absolute; top: -3px; inset-inline-start: -3px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--bad); color: #fff;
+  font-size: 12px; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--paper); }
+.tabs.sub { margin: 14px 0 4px; padding: 3px; gap: 4px; }
+.tabs.sub .tab { padding: 7px 4px; font-size: .92rem; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.cnt { font-size: .72rem; font-weight: 700; min-width: 19px; height: 19px; padding: 0 6px; border-radius: 999px; background: var(--ink); color: var(--sheet); display: inline-grid; place-items: center; }
+.cnt.bad { background: var(--bad); color: #fff; }
+h2.sec { font-size: 1.02rem; margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; color: var(--ink); }
+h2.sec.bad { color: var(--bad); }
+.todo { margin-bottom: 8px; padding: 2px 0 6px; }
+.todo .muted { margin: 0 0 10px; font-size: .88rem; }
+.todo .slip { box-shadow: 0 0 0 2px color-mix(in srgb, var(--bad) 55%, transparent), var(--shadow); }
+.slip-fix { color: var(--todo); }
+/* fills: one panel */
+.fpanel { background: var(--sheet); border-radius: 18px; box-shadow: var(--shadow); padding: 14px 16px 12px; margin: 16px 0 14px; }
+.fstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; text-align: center; }
+.fstats b { display: block; font-family: var(--display); font-size: 1.6rem; line-height: 1; color: var(--accent); }
+.fstats span { font-size: .78rem; color: var(--muted); }
+.fpanel .fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+.fpanel .fgrid .fsel { min-width: 0; }
+.fpanel-bar .linkbtn { margin-top: 8px; }
+@media (max-width: 420px) { .fpanel .fgrid { grid-template-columns: 1fr; } }
