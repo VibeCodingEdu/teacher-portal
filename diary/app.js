@@ -211,13 +211,17 @@
       user, pass, go, err));
     user.focus();
   }
+  async function dyDisconnect() {
+    if (!confirm("הסיסמה שלך תימחק מהשרת, ותצטרך להתחבר שוב כדי לראות את היומן. הנתונים בסמארט סקול לא ישתנו. להמשיך?")) return;
+    try { await dyCall("disconnect"); } catch (e) { toast(e.message, true); return; }
+    showConnect();
+  }
   function dyInit() {
     const bar = document.querySelector("#view-week .toolbar");
-    if (bar) bar.append(h("button.btn.ghost", { type: "button", on: { click: async () => {
-      if (!confirm("הסיסמה שלך תימחק מהשרת, ותצטרך להתחבר שוב כדי לראות את היומן. הנתונים בסמארט סקול לא ישתנו. להמשיך?")) return;
-      try { await dyCall("disconnect"); } catch (e) { toast(e.message, true); return; }
-      showConnect();
-    } } }, "ניתוק ומחיקת הסיסמה"));
+    if (bar) bar.append(h("button.btn.ghost.dy-out", { type: "button", on: { click: dyDisconnect } }, "ניתוק"));
+    // the portal's bottom bar opens this page straight on the summary, or on the disconnect question
+    if (location.hash === "#sum") showView("sum");
+    else if (location.hash === "#out") setTimeout(dyDisconnect, 300);
   }
 
   let toastTimer;
@@ -380,12 +384,21 @@
 
   function showView(v) {
     document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.dataset.view === v));
-    for (const n of ["week", "absences", "tt", "fills", "sum", "dash"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
+    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
     if (v === "fills") loadFills();
     if (v === "absences") loadAbsences();
     if (v === "tt") loadTT();
     if (v === "sum") loadSummary();
     if (v === "dash") loadDash();
+    if (v === "duty") loadDuty();
+  }
+
+  /** "מי תורן חצר": the whole table, by day, by hour or by week. */
+  async function loadDuty() {
+    const out = $("#dutyOut");
+    out.replaceChildren(loading("טוען את לוח התורנות…"));
+    try { DutyUI.view(out, await api("/api/duty")); }
+    catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
   }
 
   async function loadSummary() {
@@ -2441,34 +2454,9 @@
   }
 
   // ── notices: today's yard duty, and lessons whose teacher is absent with no substitute ──
-  const NT = { host: null, dismissed: new Set(), data: null };
+  const NT = { data: null };
   const ntStore = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
-  function ntPaint() {
-    const r = NT.data; if (!r) return;
-    if (!NT.host) { NT.host = h("div.nt-host", { role: "region", "aria-label": "הודעות להיום" }); document.body.append(NT.host); }
-    const cards = [];
-    // duty: still ahead (or on now), shown at every opening until it is over
-    const duty = (r.duty || []).filter(x => x.to > r.now);
-    if (duty.length && !NT.dismissed.has("duty")) {
-      cards.push(h("div.nt-card.duty", { role: "status" },
-        h("div.nt-ico", { "aria-hidden": "true" }, "🔔"),
-        h("div.nt-body", null,
-          h("b", null, duty.length > 1 ? "היום אתה תורן חצר" : "היום אתה תורן חצר"),
-          duty.map(x => h("p", null, h("bdi", { dir: "ltr" }, `${x.from}–${x.to}`), x.place ? ` · ${x.place}` : "", x.with && x.with.length ? ` · עם ${x.with.join(" ו")}` : "",
-            x.from <= r.now ? " · עכשיו" : ""))),
-        h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add("duty"); ntPaint(); } } }, "הבנתי")));
-    }
-    const gaps = r.gaps || [], gk = gaps.map(g => `${g.teacher}:${g.hour}`).join("|");
-    if (gaps.length && !NT.dismissed.has("gaps:" + gk)) {
-      cards.push(h("div.nt-card.gap", { role: "alert" },
-        h("div.nt-ico", { "aria-hidden": "true" }, "⚠️"),
-        h("div.nt-body", null,
-          h("b", null, gaps.length === 1 ? "שעה אחת בלי מחליף" : `${gaps.length} שעות בלי מחליף`),
-          gaps.map(g => h("p", null, `${g.teacher} נעדר · שעה ${g.hour}`, g.at ? [" (", h("bdi", { dir: "ltr" }, g.at), ")"] : "", g.lesson ? ` · ${g.lesson}` : ""))),
-        h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add("gaps:" + gk); ntPaint(); } } }, "הבנתי")));
-    }
-    NT.host.replaceChildren(...cards);
-  }
+  const ntPaint = () => DutyUI.notices(NT.data);
   async function ntCheck() {
     try {
       const r = await api("/api/notices");
@@ -2481,7 +2469,7 @@
     document.addEventListener("visibilitychange", () => {   // opened again from the home screen: remind again
       if (document.hidden) return;
       const t = Date.now(), last = +ntStore.get("ntLast") || 0;
-      if (t - last > 180000) { NT.dismissed.delete("duty"); ntCheck(); }
+      if (t - last > 180000) { DutyUI.notices.resetDuty(); ntCheck(); }
       ntStore.set("ntLast", String(t));
     });
     ntStore.set("ntLast", String(Date.now()));

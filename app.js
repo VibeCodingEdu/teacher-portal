@@ -881,16 +881,20 @@
   const TAB_ICON = {
     diary: '<rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8.5 4.5v-2M15.5 4.5v-2M8 14h2M14 14h2"/>',
     abs: '<circle cx="9.5" cy="8.5" r="3.5"/><path d="M3.5 20c.4-3.4 2.9-5.5 6-5.5s5.6 2.1 6 5.5M16.5 8.5h5"/>',
+    sum: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+    out: '<path d="M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10M15 8l4 4-4 4M19 12H9.5"/>',
     fills: '<path d="M7 7h12M16 3.5 19.5 7 16 10.5M17 17H5M8 13.5 4.5 17 8 20.5"/>',
+    duty: '<path d="M12 3.5 5.5 6v5.2c0 4 2.6 7.4 6.5 9.3 3.9-1.9 6.5-5.3 6.5-9.3V6z"/><path d="m9.2 12 2 2 3.6-4"/>',
     staff: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.4-3.2 2.6-5 6-5s5.6 1.8 6 5M16 5.2a3.2 3.2 0 0 1 0 5.6M18 14.8c1.8.5 2.8 2 3 4.7"/>',
   };
   const tabIcon = k => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.innerHTML = TAB_ICON[k] || ""; return s; };
   function tabsBar(active) {
     $("#main").classList.toggle("wide", active === "diary");
-    return h("nav.tabs.main", { role: "tablist" }, (office ? [["staff", "הצוות", showStaff], ["fills", "מילוי מקום", showFills]]
-      : [...(diaryOn ? [["diary", "יומן כיתה", showDiary]] : []), ["abs", "היעדרויות", showHome], ["fills", "מילוי מקום", showFills]]).map(([k, t, fn]) =>
+    return h("nav.tabs.main", { role: "tablist" }, (office ? [["staff", "הצוות", showStaff], ["duty", "תורני חצר", showDuty], ["fills", "מילוי מקום", showFills]]
+      : [...(diaryOn ? [["diary", "יומן כיתה", () => showDiary()]] : []), ["abs", "היעדרויות", showHome], ["fills", "מילוי מקום", showFills],
+         ...(diaryOn && matchMedia("(max-width: 760px)").matches ? [["sum", "תמונת מצב", () => showDiary("sum")], ["out", "ניתוק", () => showDiary("out")]] : [])]).map(([k, t, fn]) =>
       h("button.tab", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : "",
-        on: { click: () => { if (active !== k) fn(); } } }, tabIcon(k), h("span.tab-t", null, t))));
+        on: { click: () => { if (active !== k || k === "out") fn(); } } }, tabIcon(k), h("span.tab-t", null, t))));
   }
 
   function fillRow(x, today) {
@@ -1009,6 +1013,7 @@
     staff = r;
     r.items = applyPending(r.items);
     if (r.bt) { officeBt = r.bt; store.set("tp_bt", officeBt); }
+    officeNotices();
     const today = r.today || todayISO();
     if (!["day", "week", "month"].includes(sf.mode)) sf.mode = "day";
     sf.date = today;                                  // every visit starts on today
@@ -1123,6 +1128,36 @@
         ? h("span.badge.bad", null, `חסרים מחליפים (${x.subs})`) : h("span.badge.ok", null, `מחליפים: ${x.subs}`)) : null,
       noteRow,
       actions.length ? h("div.slip-actions", null, actions) : null);
+  }
+
+  // ── yard duty (the office): who is on duty, and the alert for lessons without a substitute ──
+  /** A read-only question to the bot's direct line (the card made by the sheet). */
+  async function officeRead(op) {
+    if (DEMO) {
+      const slots = [{ from: "07:45", to: "08:15", place: "", days: { 0: ["מנחם אפרתי"], 1: ["ערן פלדמן"], 2: ["שניאור חביב"], 3: ["ערן פלדמן"], 4: ["מנחם אפרתי"], 5: ["ערן פלדמן"] } },
+        { from: "10:10", to: "10:30", place: "מגרשים דשא", days: { 0: ["נחום שטרסברג", "יעקב אוריאל ברוך"], 1: ["מנדי גרינפלד", "ברוך לינשה"], 2: ["שמואל קרישר", "שניאור חביב"], 3: ["שניאור חביב", "אברהם בוכריס"], 4: ["ברוך לינשה", "מנדי גרינפלד"], 5: ["יעקב אוריאל ברוך", "ניר צוקרמן"] } }];
+      return op === "duty" ? { ok: true, now: "09:00", day: new Date().getDay(), slots }
+        : { ok: true, now: "09:00", duty: [], gaps: [{ teacher: "סגל ארי", hour: 3, at: "10:30", lesson: "גמרא" }] };
+    }
+    if (!CFG.botUrl || !officeBt) throw new Error("הבוט לא זמין כרגע");
+    let res;
+    try { res = await fetch(CFG.botUrl + "/office", { method: "POST", body: JSON.stringify({ bt: officeBt, op }) }); }
+    catch (e) { throw new Error("הבוט לא זמין כרגע"); }
+    const q = await res.json().catch(() => ({}));
+    if (!res.ok || !q.ok) throw new Error(q.error === "expired" ? "צריך להיכנס מחדש" : "לא הצלחתי לקרוא את הנתונים");
+    return q;
+  }
+  async function showDuty() {
+    onHome = false; onStaff = false;
+    setWho();
+    const out = h("div", null, loading("טוען את לוח התורנות…"));
+    put($("#main"), h("h1", null, "מי תורן חצר"), tabsBar("duty"), out);
+    try { DutyUI.view(out, await officeRead("duty")); } catch (ex) { put(out, h("div.empty", null, ex.message)); }
+  }
+  let ntTimer = null;
+  async function officeNotices() {
+    try { const r = await officeRead("notices"); DutyUI.notices(r); } catch (e) { /* the page works without it */ }
+    if (!ntTimer) ntTimer = setInterval(() => { if (office && !document.hidden) officeNotices(); }, 120000);
   }
 
   // ── substitutes (the office) ─────────────────────────────────────────────
@@ -1266,13 +1301,13 @@
 
   // ── my diary: the SAME screens and code as יומן מורה (built by tools/build_teacher_diary.py in the bot's folder),
   //    shown inside this page. It speaks to the bot's /diary line with the teacher's own סמארט סקול login. ──────
-  function showDiary() {
+  function showDiary(go = "") {
     onHome = false; onStaff = false;
     setWho();
     $("#main").classList.add("wide");
     const dev = new URLSearchParams(location.search);            // local testing: a card and a bot address given in the address
-    const src = "diary/index.html" + (dev.get("dt") ? "?" + new URLSearchParams({ bot: dev.get("bot") || "", dt: dev.get("dt") }) : "");
-    put($("#main"), tabsBar("diary"),
+    const src = "diary/index.html" + (dev.get("dt") ? "?" + new URLSearchParams({ bot: dev.get("bot") || "", dt: dev.get("dt") }) : "") + (go ? "#" + go : "");
+    put($("#main"), tabsBar(go === "sum" ? "sum" : "diary"),
       DEMO && !dev.get("dt") ? h("div.empty", null, "היומן האישי לא זמין במצב הדגמה.")
         : h("iframe.dy-frame", { src, title: "יומן כיתה", loading: "eager" }));
   }

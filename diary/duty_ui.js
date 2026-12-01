@@ -1,0 +1,118 @@
+/* Yard duty (תורנות חצר) and the alert for lessons without a substitute. One file, used by פארית, מעקבית/צורית and the diary.
+   window.DutyUI.notices(data)  -> the small glass cards (duty today / lessons without a substitute)
+   window.DutyUI.view(root, data) -> the "מי תורן חצר" screen: by day, by hour, by week */
+(function () {
+  const DAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי"];
+  const h = (tag, attrs, ...kids) => {
+    const [name, ...cls] = tag.split(".");
+    const el = document.createElement(name || "div");
+    if (cls.length) el.className = cls.join(" ");
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "on") for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    return el;
+  };
+  const ltr = t => h("bdi", { dir: "ltr" }, t);
+
+  const css = document.createElement("style");
+  css.textContent = `
+  .nt-host{position:fixed;inset-inline:0;top:max(.6rem,env(safe-area-inset-top,0px));z-index:60;display:grid;gap:.5rem;justify-items:center;padding-inline:.75rem;pointer-events:none}
+  .nt-card{pointer-events:auto;width:min(26rem,100%);display:flex;gap:.7rem;align-items:flex-start;padding:.8rem .9rem;border-radius:16px;color:var(--ink);
+    background:color-mix(in srgb,var(--surface,var(--sheet,#fff)) 72%,transparent);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);
+    border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);box-shadow:0 8px 28px rgba(16,24,40,.18);animation:ntIn .28s ease-out}
+  .nt-card.gap{border-color:color-mix(in srgb,var(--danger,var(--bad,#c23b3b)) 45%,transparent)}
+  .nt-ico{font-size:1.35rem;line-height:1.2}.nt-body{flex:1;min-width:0}.nt-body b{display:block;font-size:1rem;margin-bottom:.15rem}
+  .nt-body p{margin:.1rem 0 0;font-size:.92rem;color:var(--ink-2)}
+  .nt-x{flex:none;align-self:center;border:0;border-radius:999px;padding:.45rem .8rem;min-height:2.25rem;font:inherit;font-weight:600;cursor:pointer;background:var(--accent);color:var(--on-accent,#fff)}
+  @keyframes ntIn{from{opacity:0;transform:translateY(-10px) scale(.98)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){.nt-card{animation:none}}
+  .dv{display:grid;gap:.9rem}
+  .dv-seg{display:inline-flex;gap:4px;padding:3px;border-radius:12px;background:var(--line,#ddd);justify-self:start}
+  .dv-seg button{border:0;background:transparent;font:inherit;font-weight:600;color:var(--ink-2);padding:.45rem 1rem;min-height:2.25rem;border-radius:9px;cursor:pointer}
+  .dv-seg button[aria-pressed="true"]{background:var(--surface,var(--sheet,#fff));color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+  .dv-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.dv-chips::-webkit-scrollbar{display:none}
+  .dv-chip{flex:none;border:1px solid var(--line);background:var(--surface,var(--sheet,#fff));color:var(--ink);font:inherit;border-radius:999px;padding:.35rem .9rem;min-height:2.25rem;cursor:pointer}
+  .dv-chip[aria-pressed="true"]{background:var(--ink);color:var(--surface,var(--sheet,#fff));border-color:var(--ink)}
+  .dv-chip.today{outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:1px}
+  .dv-list{display:grid;gap:.6rem}
+  .dv-row{display:grid;gap:.35rem;padding:.8rem .95rem;border-radius:14px;background:var(--surface,var(--sheet,#fff));border:1px solid var(--line)}
+  .dv-row.now{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 25%,transparent)}
+  .dv-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .7rem}.dv-top b{font-size:1.05rem}
+  .dv-place{color:var(--ink-2);font-size:.9rem}.dv-now{font-size:.78rem;font-weight:700;color:var(--accent)}
+  .dv-names{display:flex;flex-wrap:wrap;gap:.35rem}
+  .dv-name{padding:.2rem .65rem;border-radius:999px;background:color-mix(in srgb,var(--accent) 12%,transparent);font-size:.95rem}
+  .dv-none{color:var(--muted);font-size:.9rem}
+  .dv-wrap{overflow-x:auto;border-radius:14px;border:1px solid var(--line);background:var(--surface,var(--sheet,#fff))}
+  .dv-table{border-collapse:collapse;width:100%;min-width:44rem;font-size:.92rem}
+  .dv-table th,.dv-table td{padding:.55rem .65rem;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+  .dv-table thead th{position:sticky;top:0;background:var(--surface,var(--sheet,#fff));font-size:.85rem;color:var(--ink-2)}
+  .dv-table th.today,.dv-table td.today{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+  .dv-table td div{padding:.1rem 0}
+  `;
+  document.head.append(css);
+
+  // ── notices ──────────────────────────────────────────────────────────
+  const NT = { host: null, dismissed: new Set() };
+  function notices(r) {
+    if (!r) return;
+    if (!NT.host) { NT.host = h("div.nt-host", { role: "region", "aria-label": "הודעות להיום" }); document.body.append(NT.host); }
+    const cards = [], paint = () => notices(r);
+    const duty = (r.duty || []).filter(x => x.to > r.now);
+    if (duty.length && !NT.dismissed.has("duty")) {
+      cards.push(h("div.nt-card.duty", { role: "status" }, h("div.nt-ico", { "aria-hidden": "true" }, "🔔"),
+        h("div.nt-body", null, h("b", null, "היום אתה תורן חצר"),
+          duty.map(x => h("p", null, ltr(`${x.from}–${x.to}`), x.place ? ` · ${x.place}` : "", x.with && x.with.length ? ` · עם ${x.with.join(" ו")}` : "", x.from <= r.now ? " · עכשיו" : ""))),
+        h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add("duty"); paint(); } } }, "הבנתי")));
+    }
+    const gaps = r.gaps || [], gk = gaps.map(g => `${g.teacher}:${g.hour}`).join("|");
+    if (gaps.length && !NT.dismissed.has("gaps:" + gk)) {
+      cards.push(h("div.nt-card.gap", { role: "alert" }, h("div.nt-ico", { "aria-hidden": "true" }, "⚠️"),
+        h("div.nt-body", null, h("b", null, gaps.length === 1 ? "שעה אחת בלי מחליף" : `${gaps.length} שעות בלי מחליף`),
+          gaps.map(g => h("p", null, `${g.teacher} נעדר · שעה ${g.hour}`, g.at ? [" (", ltr(g.at), ")"] : "", g.lesson ? ` · ${g.lesson}` : ""))),
+        h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add("gaps:" + gk); paint(); } } }, "הבנתי")));
+    }
+    NT.host.replaceChildren(...cards);
+  }
+  notices.resetDuty = () => NT.dismissed.delete("duty");
+
+  // ── "מי תורן חצר" ────────────────────────────────────────────────────
+  function view(root, data) {
+    const slots = data.slots || [], now = data.now || "", todayIdx = data.day;   // 0 = Sunday
+    const st = { mode: "day", day: todayIdx >= 0 && todayIdx <= 5 ? todayIdx : 0, slot: 0 };
+    const cur = slots.findIndex(s => s.to > now);                                 // the slot on now, or the next one
+    st.slot = cur >= 0 ? cur : 0;
+    const names = (s, d) => (s.days[String(d)] || []);
+    const nameChips = list => list.length ? h("div.dv-names", null, list.map(n => h("span.dv-name", null, n))) : h("div.dv-none", null, "אין תורנים");
+    const isNow = (s, d) => d === todayIdx && s.from <= now && now < s.to;
+    function paint() {
+      const body = h("div");
+      if (st.mode === "day") {
+        body.append(h("div.dv-chips", { role: "group", "aria-label": "יום" }, DAYS.map((n, d) => h("button.dv-chip", { type: "button", class: d === todayIdx ? "today" : "", "aria-pressed": String(d === st.day), on: { click: () => { st.day = d; paint(); } } }, n))),
+          h("div.dv-list", { style: "margin-top:.7rem" }, slots.map(s => h("div.dv-row", { class: isNow(s, st.day) ? "now" : "" },
+            h("div.dv-top", null, h("b", null, ltr(`${s.from}–${s.to}`)), s.place ? h("span.dv-place", null, s.place) : null, isNow(s, st.day) ? h("span.dv-now", null, "עכשיו") : null),
+            nameChips(names(s, st.day))))));
+      } else if (st.mode === "hour") {
+        const s = slots[st.slot] || slots[0];
+        body.append(h("div.dv-chips", { role: "group", "aria-label": "שעה" }, slots.map((x, i) => h("button.dv-chip", { type: "button", "aria-pressed": String(i === st.slot), on: { click: () => { st.slot = i; paint(); } } }, ltr(`${x.from}–${x.to}`)))),
+          s && s.place ? h("p.dv-place", { style: "margin:.6rem 0 0" }, s.place) : null,
+          s ? h("div.dv-list", { style: "margin-top:.7rem" }, DAYS.map((n, d) => h("div.dv-row", { class: isNow(s, d) ? "now" : "" },
+            h("div.dv-top", null, h("b", null, n), d === todayIdx ? h("span.dv-now", null, isNow(s, d) ? "היום · עכשיו" : "היום") : null), nameChips(names(s, d))))) : null);
+      } else {
+        body.append(h("div.dv-wrap", null, h("table.dv-table", null,
+          h("thead", null, h("tr", null, h("th", null, "שעה"), DAYS.map((n, d) => h("th", { class: d === todayIdx ? "today" : "" }, n)))),
+          h("tbody", null, slots.map(s => h("tr", null,
+            h("th", null, ltr(`${s.from}–${s.to}`), s.place ? h("div.dv-place", null, s.place) : null),
+            DAYS.map((n, d) => h("td", { class: d === todayIdx ? "today" : "" }, names(s, d).length ? names(s, d).map(x => h("div", null, x)) : h("span.dv-none", null, "—")))))))));
+      }
+      root.replaceChildren(h("div.dv", null,
+        h("div.dv-seg", { role: "group", "aria-label": "תצוגה" }, [["day", "יום"], ["hour", "שעה"], ["week", "שבוע"]].map(([k, t]) =>
+          h("button", { type: "button", "aria-pressed": String(st.mode === k), on: { click: () => { st.mode = k; paint(); } } }, t))), body));
+    }
+    paint();
+  }
+
+  window.DutyUI = { notices, view };
+})();

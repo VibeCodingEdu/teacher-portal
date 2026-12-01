@@ -396,3 +396,10 @@ h2.sec.bad { color: var(--bad); }
   .dy-frame { height: calc(100dvh - 128px); }
   .toast, .saver { bottom: calc(88px + env(safe-area-inset-bottom)); }
 }
+
+/* the diary fills the screen on a phone: no page scroll, only the header above and the bar below */
+@media (max-width: 760px) {
+  main.wide { padding: 0 0 calc(70px + env(safe-area-inset-bottom)); }
+  main.wide .dy-frame { height: calc(100dvh - 62px - 70px - env(safe-area-inset-bottom)); min-height: 0; }
+  .tabs.main .tab { font-size: .7rem; }
+}
