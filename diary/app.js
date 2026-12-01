@@ -284,6 +284,16 @@
     out = out.replace("יה", "טו").replace("יו", "טז");
     return out.length > 1 ? out.slice(0, -1) + "״" + out.slice(-1) : out + "׳";
   }
+  // ── the school's own calendar (school-calendar.json): short days, days off, parents' evenings ──
+  // Smart School does not know them; the diary shows them as notes. פארית reads /static/…, the teachers' copy ../…
+  const SCHOOL_CAL = { days: {}, ranges: [] };
+  (async () => {
+    for (const u of ["/static/school-calendar.json", "../school-calendar.json"]) {
+      try { const r = await fetch(u, { cache: "no-cache" }); if (!r.ok) continue; Object.assign(SCHOOL_CAL, await r.json()); if (state && state.week) renderWeek(); return; } catch (e) { /* try the next */ }
+    }
+  })();
+  const calOf = iso => SCHOOL_CAL.days[iso] || (SCHOOL_CAL.ranges || []).find(r => r.from <= iso && iso <= r.to) || null;
+  const calLine = c => c.kind === "short" ? `יום מקוצר · סיום ${c.end} · ${c.title}` : c.kind === "off" ? `חופש · ${c.title}` : c.title;
   /** A day chip: "שלישי כ״א" with the civil date small beside it. */
   const dayChipLabel = iso => { const x = hebParts(parseISO(iso)); return x ? [`${dayName(iso)} ${x.day} `, h("small.dc-civil", null, dm(iso))] : [`${dayName(iso)} ${dm(iso)}`]; };
   const hebParts = d => {
@@ -303,7 +313,7 @@
     let cur = value;
     const text = h("span");
     const btn = h("button.dp-btn", { type: "button", "aria-haspopup": "dialog" }, icon("cal"), text);
-    const paint = () => { text.textContent = (label ? label + " " : "") + `${dayName(cur)} ${dm(cur)}`; };
+    const paint = () => { const x = hebParts(parseISO(cur)); text.textContent = (label ? label + " " : "") + `${dayName(cur)} ${x ? x.day + " " + x.month + " · " : ""}${dm(cur)}`; };
     paint();
     btn.addEventListener("click", () => {
       if (openPop && openPop.owner === btn) { closePop(); return; }
@@ -323,7 +333,7 @@
             class: (id === cur ? "sel" : "") + (id === todayISO() ? " today" : "") + (sat ? " sat" : ""),
             title: (() => { const x = hebParts(d); return x ? `${x.day} ${x.month} ${x.year}` : ""; })(),
             on: { click: () => { cur = id; paint(); closePop(); onPick(id); } },
-          }, h("b", null, dd), (() => { const x = hebParts(d); return x ? h("small", null, x.day) : null; })()));
+          }, ...(() => { const x = hebParts(d); return x ? [h("b", null, x.day), h("small", null, dd)] : [h("b", null, dd)]; })()));   // the Hebrew day leads
         }
         pop.replaceChildren(
           h("div.dp-head", null,
@@ -1075,7 +1085,8 @@
       kids.push(h("div.g-head", { class: (d.date === today ? "today" : "") + (d.date === state.selDay ? " sel" : "") },
         h("span.gh-day", null, dayName(d.date)),
         h("span.gh-num", null, hp ? hp.day : parseISO(d.date).getDate()),
-        h("span.gh-heb", null, hp ? `${hp.month} · ${dm(d.date)}` : dm(d.date))));
+        h("span.gh-heb", null, hp ? `${hp.month} · ${dm(d.date)}` : dm(d.date)),
+        (c => c ? h("span.gh-cal", { class: "k-" + c.kind }, calLine(c)) : null)(calOf(d.date))));
     }
     if (!hours.length) {
       grid.replaceChildren(...kids, h("div.empty-state", null, "אין שיעורים בשבוע הזה"));
@@ -1084,11 +1095,17 @@
     for (const hr of hours) {
       kids.push(h("div.g-hour", null, hr));
       for (const d of days) {
-        const cell = h("div.g-cell", { class: (d.date === today ? "today" : "") + (d.date === state.selDay ? " sel" : "") });
+        const c = calOf(d.date), gone = c && (c.kind === "off" || (c.kind === "short" && hr > c.last));
+        const cell = h("div.g-cell", { class: (d.date === today ? "today" : "") + (d.date === state.selDay ? " sel" : "") + (gone ? " cal-gone" : "") });
         const slot = d.hours.find(x => x.hour === hr);
         const items = slot ? slot.items : [];
         if (!items.length) cell.append(h("div.empty-slot"));
-        for (const it of items) cell.append(renderSlot(it, d.date, hr, w.teacher));
+        for (const it of items) {
+          const el = renderSlot(it, d.date, hr, w.teacher);
+          if (c && c.kind === "short" && hr === c.last) el.append(h("span.cal-tag.last", null, "שיעור אחרון להיום"));
+          if (gone) el.append(h("span.cal-tag.gone", null, c.kind === "off" ? `אין לימודים · ${c.title}` : `אין לימודים · יום מקוצר (סיום ${c.end})`));
+          cell.append(el);
+        }
         kids.push(cell);
       }
     }

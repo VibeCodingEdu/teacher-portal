@@ -1,0 +1,26 @@
+{
+  "source": "Google Calendar 'פאר מנחם: לוח שנה תשפ\"ז' (read 2026-12-01). Hanukkah left out on purpose (Mendy). 'last' = the last lesson that ends by 'end' (lesson times 1=08:15 2=09:05 3=10:30 4=11:15 5=12:15 6=13:30 7=14:30, 45 min).",
+  "days": {
+    "2026-12-20": {"kind": "short", "end": "12:00", "last": 4, "title": "צום עשרה בטבת"},
+    "2027-01-06": {"kind": "event", "title": "אסיפת הורים"},
+    "2027-01-19": {"kind": "short", "end": "14:15", "last": 6, "title": "יום הבהיר"},
+    "2027-02-07": {"kind": "short", "end": "12:00", "last": 4, "title": "חלוקת תעודות"},
+    "2027-03-09": {"kind": "short", "end": "13:00", "last": 5, "title": "א׳ דר״ח אדר ב׳"},
+    "2027-03-21": {"kind": "short", "end": "13:00", "last": 5, "title": "יריד פורים"},
+    "2027-03-22": {"kind": "short", "end": "12:00", "last": 4, "title": "תענית אסתר"},
+    "2027-03-23": {"kind": "off", "title": "פורים"},
+    "2027-03-24": {"kind": "off", "title": "שושן פורים"},
+    "2027-04-08": {"kind": "short", "end": "13:00", "last": 5, "title": "ר״ח ניסן"},
+    "2027-05-07": {"kind": "short", "end": "13:00", "last": 5, "title": "א׳ דר״ח אייר"},
+    "2027-05-11": {"kind": "short", "end": "13:00", "last": 5, "title": "יום הזיכרון"},
+    "2027-05-12": {"kind": "short", "end": "13:00", "last": 5, "title": "יום העצמאות"},
+    "2027-05-25": {"kind": "off", "title": "ל״ג בעומר"},
+    "2027-06-02": {"kind": "event", "title": "אסיפת הורים"},
+    "2027-06-06": {"kind": "short", "end": "13:00", "last": 5, "title": "ר״ח סיון"},
+    "2027-06-10": {"kind": "off", "title": "ערב שבועות"},
+    "2027-06-11": {"kind": "off", "title": "שבועות"}
+  },
+  "ranges": [
+    {"from": "2027-04-12", "to": "2027-04-29", "kind": "off", "title": "חופשת פסח"}
+  ]
+}
