@@ -357,7 +357,7 @@
     if (el) el.textContent = b;
     document.title = b;
   }
-  function logout() { token = teacher = null; office = false; officeBt = ""; diaryOn = false; store.del("tp_bt"); store.del("tp_diary"); store.del("tp_token"); store.del("tp_teacher"); store.del("tp_office"); pref.del("fl"); pref.del("filt"); pref.del("sf"); setWho(); showLogin(); }
+  function logout() { $("#topTabs").replaceChildren(); token = teacher = null; office = false; officeBt = ""; diaryOn = false; store.del("tp_bt"); store.del("tp_diary"); store.del("tp_token"); store.del("tp_teacher"); store.del("tp_office"); pref.del("fl"); pref.del("filt"); pref.del("sf"); setWho(); showLogin(); }
 
   function showLogin(msg = "") {
     onHome = false;
@@ -890,13 +890,18 @@
   const tabIcon = k => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.innerHTML = TAB_ICON[k] || ""; return s; };
   function tabsBar(active) {
     $("#main").classList.toggle("wide", active === "diary");
-    return h("nav.tabs.main", { role: "tablist" }, (office ? [["staff", "הצוות", showStaff], ["duty", "תורני חצר", showDuty], ["fills", "מילוי מקום", showFills]]
+    const nav = h("nav.tabs.main", { role: "tablist" }, (office ? [["staff", "הצוות", showStaff], ["duty", "תורני חצר", showDuty], ["fills", "מילוי מקום", showFills]]
       : [...(diaryOn ? [["diary", "יומן כיתה", () => showDiary()]] : []), ["abs", "היעדרויות", showHome], ["fills", "מילוי מקום", showFills],
          ...(diaryOn ? [["duty", "חצר", () => showDiary("duty")]] : []),
          ...(diaryOn ? [["sum", "תמונת מצב", () => showDiary("sum")]] : []),
          ...(diaryOn && matchMedia("(max-width: 760px)").matches ? [["out", "ניתוק", () => showDiary("out")]] : [])]).map(([k, t, fn]) =>
       h("button.tab", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : "",
-        on: { click: () => { if (active !== k || k === "out") fn(); } } }, tabIcon(k), h("span.tab-t", null, t))));
+        on: { click: () => { if (active !== k || k === "out") fn(); } } }, tabIcon(k), h("span.tab-t", null, t))))
+    // on a computer the tabs sit in the top bar beside the name, like in פארית; on a phone they are the bar at the bottom
+    const top = $("#topTabs");
+    if (matchMedia("(min-width: 761px)").matches) { top.replaceChildren(nav); return null; }
+    top.replaceChildren();
+    return nav;
   }
 
   function fillRow(x, today) {
