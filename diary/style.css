@@ -890,6 +890,8 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
 }
 .fills-top .dl { flex: none; min-height: 40px; }
 
+@media (max-width: 760px) { #sumOpen { display: none; } }   /* the summary is in the bottom bar */
+
 /* ── phone: header, bottom tab bar, spacing ───────────────────────── */
 @media (max-width: 760px) {
   .top { padding: 8px 14px; gap: 10px; background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }

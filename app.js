@@ -892,6 +892,7 @@
     $("#main").classList.toggle("wide", active === "diary");
     return h("nav.tabs.main", { role: "tablist" }, (office ? [["staff", "הצוות", showStaff], ["duty", "תורני חצר", showDuty], ["fills", "מילוי מקום", showFills]]
       : [...(diaryOn ? [["diary", "יומן כיתה", () => showDiary()]] : []), ["abs", "היעדרויות", showHome], ["fills", "מילוי מקום", showFills],
+         ...(diaryOn ? [["duty", "חצר", () => showDiary("duty")]] : []),
          ...(diaryOn && matchMedia("(max-width: 760px)").matches ? [["sum", "תמונת מצב", () => showDiary("sum")], ["out", "ניתוק", () => showDiary("out")]] : [])]).map(([k, t, fn]) =>
       h("button.tab", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : "",
         on: { click: () => { if (active !== k || k === "out") fn(); } } }, tabIcon(k), h("span.tab-t", null, t))));
@@ -1307,7 +1308,7 @@
     $("#main").classList.add("wide");
     const dev = new URLSearchParams(location.search);            // local testing: a card and a bot address given in the address
     const src = "diary/index.html" + (dev.get("dt") ? "?" + new URLSearchParams({ bot: dev.get("bot") || "", dt: dev.get("dt") }) : "") + (go ? "#" + go : "");
-    put($("#main"), tabsBar(go === "sum" ? "sum" : "diary"),
+    put($("#main"), tabsBar(go === "sum" || go === "duty" ? go : "diary"),
       DEMO && !dev.get("dt") ? h("div.empty", null, "היומן האישי לא זמין במצב הדגמה.")
         : h("iframe.dy-frame", { src, title: "יומן כיתה", loading: "eager" }));
   }

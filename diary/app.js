@@ -185,6 +185,7 @@
       return dyCall(op, { url: b.url, pupil: b.pupil, draft: b.draft, id: b.id, changes: b.changes });
     }
     if (u.pathname === "/api/notices") return dyCall("notices", {});
+    if (u.pathname === "/api/duty") return dyCall("myDuty", {});
     if (u.pathname === "/api/summary/options") return dyCall("sumOptions", {});
     if (u.pathname === "/api/summary") {
       const b = opts.body;
@@ -221,6 +222,7 @@
     if (bar) bar.append(h("button.btn.ghost.dy-out", { type: "button", on: { click: dyDisconnect } }, "ניתוק"));
     // the portal's bottom bar opens this page straight on the summary, or on the disconnect question
     if (location.hash === "#sum") showView("sum");
+    else if (location.hash === "#duty") showView("duty");
     else if (location.hash === "#out") setTimeout(dyDisconnect, 300);
   }
 
@@ -397,7 +399,7 @@
   async function loadDuty() {
     const out = $("#dutyOut");
     out.replaceChildren(loading("טוען את לוח התורנות…"));
-    try { DutyUI.view(out, await api("/api/duty")); }
+    try { const r = await api("/api/duty"); $("#view-duty h1").textContent = r.mine ? "התורנויות שלי בחצר" : "מי תורן חצר"; if (r.mine) DutyUI.mine(out, r); else DutyUI.view(out, r); }
     catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
   }
 

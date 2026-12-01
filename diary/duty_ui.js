@@ -114,5 +114,29 @@
     paint();
   }
 
-  window.DutyUI = { notices, view };
+  // ── a teacher's own duties: today / this week ────────────────────────
+  function mine(root, data) {
+    const days = data.mine || [], now = data.now || "", today = data.day;
+    const st = { mode: "today" };
+    const card = (x, d) => h("div.dv-row", { class: d === today && x.from <= now && now < x.to ? "now" : "" },
+      h("div.dv-top", null, h("b", null, ltr(`${x.from}–${x.to}`)), x.place ? h("span.dv-place", null, x.place) : null,
+        d === today && x.from <= now && now < x.to ? h("span.dv-now", null, "עכשיו") : null),
+      x.with && x.with.length ? h("div.dv-names", null, h("span.dv-none", null, "יחד עם"), x.with.map(n => h("span.dv-name", null, n))) : h("div.dv-none", null, "לבד"));
+    function paint() {
+      const body = h("div.dv-list");
+      if (st.mode === "today") {
+        const t = days.find(x => x.day === today);
+        if (t) t.items.forEach(x => body.append(card(x, today)));
+        else body.append(h("div.dv-row", null, h("div.dv-none", null, today > 5 ? "היום שבת, אין תורנות." : "אין לך תורנות היום.")));
+      } else if (!days.length) body.append(h("div.dv-row", null, h("div.dv-none", null, "אין לך תורנויות בלוח.")));
+      else days.forEach(d => body.append(h("div", null, h("h3", { style: "margin:.4rem 0 .35rem;font-size:1rem" }, DAYS[d.day] + (d.day === today ? " · היום" : "")),
+        h("div.dv-list", null, d.items.map(x => card(x, d.day))))));
+      root.replaceChildren(h("div.dv", null,
+        h("div.dv-seg", { role: "group", "aria-label": "תצוגה" }, [["today", "היום"], ["week", "השבוע"]].map(([k, t]) =>
+          h("button", { type: "button", "aria-pressed": String(st.mode === k), on: { click: () => { st.mode = k; paint(); } } }, t))), body));
+    }
+    paint();
+  }
+
+  window.DutyUI = { notices, view, mine };
 })();
