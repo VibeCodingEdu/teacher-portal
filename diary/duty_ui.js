@@ -10,12 +10,14 @@
     for (const [k, v] of Object.entries(attrs || {})) {
       if (v === undefined || v === null || v === false) continue;
       if (k === "on") for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+      else if (k === "class") el.className = (el.className + " " + v).trim();     // add to the classes of the tag, never replace them
       else el.setAttribute(k, v === true ? "" : v);
     }
     for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
     return el;
   };
   const ltr = t => h("bdi", { dir: "ltr" }, t);
+  const at = p => p === "דשא" ? "בדשא" : p === "מגרשים" ? "במגרשים" : p;      // "where am I standing"
 
   const css = document.createElement("style");
   css.textContent = `
@@ -37,6 +39,7 @@
   .dv-chip{flex:none;border:1px solid var(--line);background:var(--surface,var(--sheet,#fff));color:var(--ink);font:inherit;border-radius:999px;padding:.35rem .9rem;min-height:2.25rem;cursor:pointer}
   .dv-chip[aria-pressed="true"]{background:var(--ink);color:var(--surface,var(--sheet,#fff));border-color:var(--ink)}
   .dv-chip.today{outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:1px}
+  .dv-chip.today::after{content:" · היום";font-size:.8em;opacity:.75}
   .dv-list{display:grid;gap:.6rem}
   .dv-row{display:grid;gap:.35rem;padding:.8rem .95rem;border-radius:14px;background:var(--surface,var(--sheet,#fff));border:1px solid var(--line)}
   .dv-row.now{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 25%,transparent)}
@@ -44,6 +47,7 @@
   .dv-place{color:var(--ink-2);font-size:.9rem}.dv-now{font-size:.78rem;font-weight:700;color:var(--accent)}
   .dv-names{display:flex;flex-wrap:wrap;gap:.35rem}
   .dv-name{padding:.2rem .65rem;border-radius:999px;background:color-mix(in srgb,var(--accent) 12%,transparent);font-size:.95rem}
+  .dv-pl{color:var(--ink-2);font-weight:600}
   .dv-none{color:var(--muted);font-size:.9rem}
   .dv-wrap{overflow-x:auto;border-radius:14px;border:1px solid var(--line);background:var(--surface,var(--sheet,#fff))}
   .dv-table{border-collapse:collapse;width:100%;min-width:44rem;font-size:.92rem}
@@ -64,7 +68,7 @@
     if (duty.length && !NT.dismissed.has("duty")) {
       cards.push(h("div.nt-card.duty", { role: "status" }, h("div.nt-ico", { "aria-hidden": "true" }, "🔔"),
         h("div.nt-body", null, h("b", null, "היום אתה תורן חצר"),
-          duty.map(x => h("p", null, ltr(`${x.from}–${x.to}`), x.place ? ` · ${x.place}` : "", x.with && x.with.length ? ` · עם ${x.with.join(" ו")}` : "", x.from <= r.now ? " · עכשיו" : ""))),
+          duty.map(x => h("p", null, ltr(`${x.from}–${x.to}`), x.place ? ` · ${at(x.place)}` : "", x.with && x.with.length ? ` · עם ${x.with.join(" ו")}` : "", x.from <= r.now ? " · עכשיו" : ""))),
         h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add("duty"); paint(); } } }, "הבנתי")));
     }
     const gaps = r.gaps || [], gk = gaps.map(g => `${g.teacher}:${g.hour}`).join("|");
@@ -84,28 +88,30 @@
     const st = { mode: "day", day: todayIdx >= 0 && todayIdx <= 5 ? todayIdx : 0, slot: 0 };
     const cur = slots.findIndex(s => s.to > now);                                 // the slot on now, or the next one
     st.slot = cur >= 0 ? cur : 0;
+    const FRI_END = "12:00";                        // no lessons on Friday from this hour: nothing to show
+    const off = (s, d) => d === 5 && s.from >= FRI_END;
     const names = (s, d) => (s.days[String(d)] || []);
-    const nameChips = list => list.length ? h("div.dv-names", null, list.map(n => h("span.dv-name", null, n))) : h("div.dv-none", null, "אין תורנים");
+    const placeOf = (s, list, i) => (s.places && s.places.length === list.length && list.length === 2) ? s.places[i] : "";
+    const nameChips = (s, list) => list.length ? h("div.dv-names", null, list.map((n, i) => h("span.dv-name", null, n, placeOf(s, list, i) ? h("small.dv-pl", null, ` · ${placeOf(s, list, i)}`) : null))) : h("div.dv-none", null, "אין תורנים");
     const isNow = (s, d) => d === todayIdx && s.from <= now && now < s.to;
     function paint() {
       const body = h("div");
       if (st.mode === "day") {
         body.append(h("div.dv-chips", { role: "group", "aria-label": "יום" }, DAYS.map((n, d) => h("button.dv-chip", { type: "button", class: d === todayIdx ? "today" : "", "aria-pressed": String(d === st.day), on: { click: () => { st.day = d; paint(); } } }, n))),
-          h("div.dv-list", { style: "margin-top:.7rem" }, slots.map(s => h("div.dv-row", { class: isNow(s, st.day) ? "now" : "" },
-            h("div.dv-top", null, h("b", null, ltr(`${s.from}–${s.to}`)), s.place ? h("span.dv-place", null, s.place) : null, isNow(s, st.day) ? h("span.dv-now", null, "עכשיו") : null),
-            nameChips(names(s, st.day))))));
+          h("div.dv-list", { style: "margin-top:.7rem" }, slots.filter(s => !off(s, st.day)).map(s => h("div.dv-row", { class: isNow(s, st.day) ? "now" : "" },
+            h("div.dv-top", null, h("b", null, ltr(`${s.from}–${s.to}`)), !(s.places && s.places.length) && s.place ? h("span.dv-place", null, s.place) : null, isNow(s, st.day) ? h("span.dv-now", null, "עכשיו") : null),
+            nameChips(s, names(s, st.day))))));
       } else if (st.mode === "hour") {
         const s = slots[st.slot] || slots[0];
         body.append(h("div.dv-chips", { role: "group", "aria-label": "שעה" }, slots.map((x, i) => h("button.dv-chip", { type: "button", "aria-pressed": String(i === st.slot), on: { click: () => { st.slot = i; paint(); } } }, ltr(`${x.from}–${x.to}`)))),
-          s && s.place ? h("p.dv-place", { style: "margin:.6rem 0 0" }, s.place) : null,
-          s ? h("div.dv-list", { style: "margin-top:.7rem" }, DAYS.map((n, d) => h("div.dv-row", { class: isNow(s, d) ? "now" : "" },
-            h("div.dv-top", null, h("b", null, n), d === todayIdx ? h("span.dv-now", null, isNow(s, d) ? "היום · עכשיו" : "היום") : null), nameChips(names(s, d))))) : null);
+          s ? h("div.dv-list", { style: "margin-top:.7rem" }, DAYS.map((n, d) => off(s, d) ? null : h("div.dv-row", { class: isNow(s, d) ? "now" : "" },
+            h("div.dv-top", null, h("b", null, n), d === todayIdx ? h("span.dv-now", null, isNow(s, d) ? "היום · עכשיו" : "היום") : null), nameChips(s, names(s, d))))) : null);
       } else {
         body.append(h("div.dv-wrap", null, h("table.dv-table", null,
           h("thead", null, h("tr", null, h("th", null, "שעה"), DAYS.map((n, d) => h("th", { class: d === todayIdx ? "today" : "" }, n)))),
           h("tbody", null, slots.map(s => h("tr", null,
-            h("th", null, ltr(`${s.from}–${s.to}`), s.place ? h("div.dv-place", null, s.place) : null),
-            DAYS.map((n, d) => h("td", { class: d === todayIdx ? "today" : "" }, names(s, d).length ? names(s, d).map(x => h("div", null, x)) : h("span.dv-none", null, "—")))))))));
+            h("th", null, ltr(`${s.from}–${s.to}`)),
+            DAYS.map((n, d) => h("td", { class: d === todayIdx ? "today" : "" }, off(s, d) ? "" : names(s, d).length ? names(s, d).map((x, i) => h("div", null, x, placeOf(s, names(s, d), i) ? h("small.dv-pl", null, ` (${placeOf(s, names(s, d), i)})`) : null)) : h("span.dv-none", null, "—")))))))));
       }
       root.replaceChildren(h("div.dv", null,
         h("div.dv-seg", { role: "group", "aria-label": "תצוגה" }, [["day", "יום"], ["hour", "שעה"], ["week", "שבוע"]].map(([k, t]) =>
@@ -119,7 +125,7 @@
     const days = data.mine || [], now = data.now || "", today = data.day;
     const st = { mode: "today" };
     const card = (x, d) => h("div.dv-row", { class: d === today && x.from <= now && now < x.to ? "now" : "" },
-      h("div.dv-top", null, h("b", null, ltr(`${x.from}–${x.to}`)), x.place ? h("span.dv-place", null, x.place) : null,
+      h("div.dv-top", null, h("b", null, ltr(`${x.from}–${x.to}`)), x.place ? h("span.dv-name", { style: "font-weight:700" }, at(x.place)) : null,
         d === today && x.from <= now && now < x.to ? h("span.dv-now", null, "עכשיו") : null),
       x.with && x.with.length ? h("div.dv-names", null, h("span.dv-none", null, "יחד עם"), x.with.map(n => h("span.dv-name", null, n))) : h("div.dv-none", null, "לבד"));
     function paint() {
