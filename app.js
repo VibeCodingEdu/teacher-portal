@@ -1315,7 +1315,7 @@
       h("div.pick-list", null, groups.filter(g => g.items.length).map(g => h("div.pick-group", null, h("div.pick-head", null, g.label),
         g.items.map(t => h("div.pick-row", null, h("button.pick-item", { type: "button", disabled: t.g === "נעדר", on: { click: () => { close(); onPick(t); } } },
           h("span", null, t.n), h("span.tag", { class: t.g === "פנוי" ? "ok" : "" }, t.g)),
-          extra && t.g !== "נעדר" ? extra(t) : null))))),
+          (extra && t.g !== "נעדר" ? extra(t) : null) || (window.ContactUI ? ContactUI.spacer() : null)))))),
       h("div.modal-actions", null, h("button.btn", { type: "button", on: { click: close } }, "ביטול")));
     back.append(box);
     back.addEventListener("click", e => { if (e.target === back) close(); });

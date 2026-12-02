@@ -256,6 +256,7 @@
   window.ContactUI = {
     init(api) { CT.api = api; return ctRefresh(); }, refresh: ctRefresh, button: ctButton, send: ctSend, text: ctText,
     channel: name => CT.channels[name] || "", cls: clsOf,
+    spacer: () => Object.keys(CT.channels).length ? h("span", { class: "msg-gap", "aria-hidden": "true" }) : null,   // keeps the names aligned when some teachers have no button
   };
   const msgCss = document.createElement("style");
   msgCss.textContent = `
@@ -263,6 +264,7 @@
       background:rgba(255,255,255,.9);box-shadow:inset 0 1px 0 #fff,0 0 0 1px var(--line,rgba(15,27,51,.12))}
     .msg-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
     .msg-btn:disabled{opacity:.5}
+    .msg-gap{flex:none;width:38px;height:1px}
     .t-row{display:flex;gap:6px;align-items:center}.t-row>.t-btn{flex:1;min-width:0}
     .pick-row{display:flex;gap:6px;align-items:center}.pick-row>.pick-item{flex:1;min-width:0}
     @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .msg-btn{background:rgba(255,255,255,.08)}}

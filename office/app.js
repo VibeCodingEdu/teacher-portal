@@ -237,8 +237,10 @@
     if (label) btn.classList.add("has-label");
     const paint = () => {
       const x = hebParts(parseISO(cur));
-      text.replaceChildren(...[label ? h("span.dpb-l", null, label + " ") : null, h("span.dpb-h", null, `${dayName(cur)} ${x ? x.day + " " + x.month : dm(cur)}`),
-        x ? h("small.dpb-c", null, ` · ${dm(cur)}`) : null].filter(Boolean));
+      // the Hebrew date leads. A "from / to" button is narrow: the Hebrew day and month on the first line, the weekday and civil date small under it
+      text.replaceChildren(...[label ? h("span.dpb-l", null, label + " ") : null,
+        h("span.dpb-h", null, x ? `${label ? "" : dayName(cur) + " "}${x.day} ${x.month}` : `${dayName(cur)} ${dm(cur)}`),
+        x ? h("small.dpb-c", null, label ? `${dayName(cur)} · ${dm(cur)}` : ` · ${dm(cur)}`) : null].filter(Boolean));
     };
     paint();
     btn.addEventListener("click", () => {
@@ -2301,7 +2303,7 @@
           disabled: t.tag === "נעדר",
           on: { click: e => doAssign(a, date, hr, t, block, e.currentTarget, done) },
         }, h("span", null, t.name), h("span.tag", { class: TAG[t.tag] || "" }, t.tag)),
-          t.tag === "נעדר" || !window.ContactUI ? null : ContactUI.button("before", t.name, () => ({ date, hours: [hr.hour], cls: ContactUI.cls(hr.lesson), absent: a.teacher }), m => toast(m, true)))));
+          !window.ContactUI ? null : (t.tag === "נעדר" ? null : ContactUI.button("before", t.name, () => ({ date, hours: [hr.hour], cls: ContactUI.cls(hr.lesson), absent: a.teacher }), m => toast(m, true))) || ContactUI.spacer())));
       };
       paint();
       block.append(
@@ -2356,7 +2358,7 @@
         disabled: t.tag === "נעדר",
         on: { click: e => doAssign(a, date, hr, t, block, e.currentTarget, () => { openSummary(a, date); loadAbsences(); }, false) },
       }, h("span", null, t.name), h("span.tag", { class: TAG[t.tag] || "" }, t.tag)),
-        t.tag === "נעדר" || !window.ContactUI ? null : ContactUI.button("before", t.name, () => ({ date, hours: [hr.hour], cls: ContactUI.cls(hr.lesson), absent: a.teacher }), m => toast(m, true)))));
+        !window.ContactUI ? null : (t.tag === "נעדר" ? null : ContactUI.button("before", t.name, () => ({ date, hours: [hr.hour], cls: ContactUI.cls(hr.lesson), absent: a.teacher }), m => toast(m, true))) || ContactUI.spacer())));
     };
     paint();
     block.append(filt, listEl);
