@@ -1282,7 +1282,6 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
   transition: transform .18s cubic-bezier(.25,1.25,.4,1), background .15s; }
 .stu-q:active { transform: scale(.88); }
 .stu-q.on { color: #fff; background: var(--qc); box-shadow: 0 3px 10px -2px color-mix(in srgb, var(--qc) 60%, transparent); }
-.stu-q.on::after { content: ""; }
 .stu-pen { --qc: var(--ink-2); width: 30px; height: 30px; font-size: .8rem; box-shadow: none; background: transparent; opacity: .55; }
 .stu-pen:not(:disabled) { opacity: 1; background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .stu-pen.has { background: color-mix(in srgb, var(--accent) 22%, transparent); }
@@ -1305,3 +1304,13 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
 @media (max-width: 400px) { .stu-line .stu-mid { --stu-name-w: 7.6rem; } }
 .stu-name { overflow-wrap: anywhere; }
 .stu-acts { flex-wrap: nowrap; }
+
+/* computer: the name takes the room, the buttons sit at the far end with space between them (easier with a mouse); a bigger key */
+@media (min-width: 761px) {
+  .stu-line .stu-mid { flex: 1 1 auto; width: auto; }
+  .stu-acts { gap: 18px; }
+  .stu-q { width: 38px; height: 38px; font-size: 1.05rem; }
+  .stu-pen { width: 34px; height: 34px; }
+  .stu-more { height: 38px; min-width: 46px; }
+  .stu-legend { font-size: .95rem; gap: 22px; padding: 8px 6px 10px; }
+}

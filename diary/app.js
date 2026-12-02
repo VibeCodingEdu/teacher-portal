@@ -1641,7 +1641,7 @@
         row.replaceChildren(h("div.stu-top", null,
           h("span.stu-num", null, i + 1), h("div.stu-mid", null, h("span.stu-name", null, s.name), tags),
           h("div.stu-acts", null, ...QUICK.map(qbtn), pen, more)),
-          below.length ? h("div.stu-below", null, ...below) : null);
+          ...(below.length ? [h("div.stu-below", null, ...below)] : []));
       }
       paints.push(paint);
       paint();
