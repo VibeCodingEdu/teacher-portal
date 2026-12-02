@@ -21,6 +21,19 @@
 
   const css = document.createElement("style");
   css.textContent = `
+  .ad{display:grid;gap:.7rem}.ad-bar{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;margin:.2rem 0 .7rem}.ad-chk{font-size:.9rem;color:var(--ink-2);display:flex;align-items:center;gap:.35rem}
+  .ad-list{display:grid;gap:.5rem}.ad-row{display:flex;gap:.7rem;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:.7rem .8rem;border-radius:14px;background:color-mix(in srgb,var(--ink) 5%,transparent)}
+  .ad-row.edit{display:block}.ad-row.cancelled .ad-main{opacity:.5;text-decoration:line-through}.ad-row.cancelled .ad-canc{text-decoration:none}
+  .ad-main{flex:1;min-width:12rem}.ad-date{font-weight:700}.ad-date small,.ad-title small{font-weight:400;color:var(--ink-2)}.ad-title{margin-top:.15rem}
+  .ad-kind{display:inline-block;font-size:.72rem;font-weight:700;padding:.05rem .5rem;border-radius:999px;color:#fff;background:#8b7cf6}.ad-kind.off{background:#ef3d4f}.ad-kind.short{background:#ff8a1c}
+  .ad-canc{display:inline-block;margin-inline-start:.5rem;font-size:.75rem;color:#ef3d4f;font-weight:700}
+  .ad-acts{display:flex;gap:.5rem;flex-wrap:wrap}.ad-btn{border:0;border-radius:999px;padding:.5rem 1rem;font:inherit;font-size:.9rem;font-weight:700;cursor:pointer;color:var(--accent,#2563eb);background:color-mix(in srgb,var(--accent,#2563eb) 12%,transparent)}
+  .ad-btn.primary{color:#fff;background:var(--accent,#2563eb)}.ad-btn:disabled{opacity:.4;cursor:default}
+  .ad-form{display:grid;gap:.6rem}.ad-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.6rem}.ad-f{display:grid;gap:.2rem;font-size:.8rem;color:var(--ink-2)}.ad-f.ad-hide{display:none}
+  .ad input[type=text],.ad input[type=date],.ad input[type=time],.ad select{font:inherit;font-size:.95rem;min-height:40px;border:0;border-radius:12px;padding:0 .7rem;color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,transparent);width:100%;box-sizing:border-box}
+  .ad-times{display:flex;align-items:center;gap:.4rem;width:100%}.ad-times input{width:7rem!important}.ad-times small{color:var(--ink-2)}.ad-x{margin-inline-start:auto;border:0;background:transparent;color:#ef3d4f;font-size:1.05rem;cursor:pointer;padding:.3rem .5rem}
+  .ad-row.slot{display:grid}.ad-names{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.5rem;margin-top:.5rem}
+  .ad-status{min-height:1.3em;font-size:.9rem;color:var(--ink-2)}.ad-status.bad{color:#ef3d4f;font-weight:700}.ad-stamp,.ad-hint{font-size:.8rem;color:var(--ink-2);margin:.5rem 0 0}
   .nt-host{position:fixed;inset-inline:0;top:max(.6rem,env(safe-area-inset-top,0px));z-index:60;display:grid;gap:.5rem;justify-items:center;padding-inline:.75rem;pointer-events:none}
   .nt-card{pointer-events:auto;width:min(26rem,100%);display:flex;gap:.7rem;align-items:flex-start;padding:.8rem .9rem;border-radius:16px;color:var(--ink);
     background:color-mix(in srgb,var(--surface,var(--sheet,#fff)) 72%,transparent);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);
@@ -123,7 +136,7 @@
   notices.resetDuty = () => {};      // kept for the pages that still call it: reopening no longer brings the duty card back
 
   // ── "מי תורן חצר" ────────────────────────────────────────────────────
-  function view(root, data) {
+  function view(root, data, api) {
     const slots = data.slots || [], now = data.now || "", todayIdx = data.day;   // 0 = Sunday
     const st = { mode: "day", day: todayIdx >= 0 && todayIdx <= 5 ? todayIdx : 0, slot: 0 };
     const cur = slots.findIndex(s => s.to > now);                                 // the slot on now, or the next one
@@ -153,11 +166,122 @@
             h("th", null, ltr(`${s.from}–${s.to}`)),
             DAYS.map((n, d) => h("td", { class: d === todayIdx ? "today" : "" }, off(s, d) ? "" : names(s, d).length ? names(s, d).map((x, i) => h("div", null, x, placeOf(s, names(s, d), i) ? h("small.dv-pl", null, ` (${placeOf(s, names(s, d), i)})`) : null)) : h("span.dv-none", null, "—")))))))));
       }
+      const modes = [["day", "יום"], ["hour", "שעה"], ["week", "שבוע"]];
+      if (data.canEdit && api) modes.push(["admin", "ניהול"]);
+      if (st.mode === "admin") { body.replaceChildren(); admin(body, api); }
       root.replaceChildren(h("div.dv", null,
-        h("div.dv-seg", { role: "group", "aria-label": "תצוגה" }, [["day", "יום"], ["hour", "שעה"], ["week", "שבוע"]].map(([k, t]) =>
+        h("div.dv-seg", { role: "group", "aria-label": "תצוגה" }, modes.map(([k, t]) =>
           h("button", { type: "button", "aria-pressed": String(st.mode === k), on: { click: () => { st.mode = k; paint(); } } }, t))), body));
     }
     paint();
+  }
+
+  // ── management: the school calendar and the yard-duty table (Mendy and Avi) ──────────────────────
+  const hebDate = iso => { try { return new Intl.DateTimeFormat("he-u-ca-hebrew", { day: "numeric", month: "long" }).format(new Date(iso + "T12:00:00")); } catch (e) { return ""; } };
+  const civil = iso => iso ? iso.split("-").reverse().slice(0, 2).join("/") : "";
+  const wday = iso => DAYS_FULL[new Date(iso + "T12:00:00").getDay()] || "";
+  const DAYS_FULL = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+  const KINDS = { off: "חופש", short: "יום מקוצר", event: "אירוע" };
+  const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+  function admin(root, api) {
+    const st = { tab: "cal", d: null, day: 0, msg: "", err: false, past: false, edit: null, slots: null, dirty: false };
+    const status = h("div.ad-status", { role: "status" });
+    const say = (t, err) => { status.textContent = t; status.classList.toggle("bad", !!err); };
+    const stamp = u => u ? h("div.ad-stamp", null, `עודכן לאחרונה על ידי ${u.by}, ${u.at}`) : null;
+    async function load() {
+      root.replaceChildren(h("div.dv-none", null, "טוען…"));
+      try { st.d = await api.admin(); st.slots = JSON.parse(JSON.stringify(st.d.slots || [])); st.dirty = false; paint(); }
+      catch (e) { root.replaceChildren(h("div.dv-none", null, e.message || "לא הצלחתי לטעון")); }
+    }
+    async function save(op, payload, done) {
+      say("שומר…");
+      try { st.d = await api.save(op, payload); st.slots = JSON.parse(JSON.stringify(st.d.slots || [])); st.dirty = false; st.edit = null; paint(); say("✓ נשמר. המורים יראו את השינוי כשיפתחו או ירעננו את היומן"); if (done) done(); }
+      catch (e) { say(e.message || "השמירה נכשלה", true); }
+    }
+
+    // ── calendar ──
+    function entryForm(e, isNew) {
+      const f = { from: e.from || todayIso(), to: e.to && e.to !== e.from ? e.to : "", kind: e.kind || "short", title: e.title || "", end: e.end || "12:00" };
+      const dFrom = h("input", { type: "date", value: f.from, on: { input: x => { f.from = x.target.value; } } });
+      const dTo = h("input", { type: "date", value: f.to, on: { input: x => { f.to = x.target.value; } } });
+      const sel = h("select", { on: { change: x => { f.kind = x.target.value; sync(); } } }, Object.entries(KINDS).map(([k, t]) => h("option", { value: k, selected: k === f.kind }, t)));
+      const ttl = h("input", { type: "text", maxlength: "80", placeholder: "למשל: אסיפת הורים", value: f.title, on: { input: x => { f.title = x.target.value; } } });
+      const tEnd = h("input", { type: "time", value: f.end, on: { input: x => { f.end = x.target.value; } } });
+      const endField = h("label.ad-f", null, h("span", null, "שעת סיום"), tEnd);
+      const sync = () => endField.classList.toggle("ad-hide", f.kind !== "short");
+      sync();
+      return h("div.ad-form", null,
+        h("div.ad-grid", null, h("label.ad-f", null, h("span", null, "מתאריך"), dFrom), h("label.ad-f", null, h("span", null, "עד תאריך (לא חובה)"), dTo),
+          h("label.ad-f", null, h("span", null, "סוג"), sel), endField),
+        h("label.ad-f", null, h("span", null, "כותרת"), ttl),
+        h("div.ad-acts", null,
+          h("button.ad-btn.primary", { type: "button", on: { click: () => {
+            const entries = st.d.calendar.filter(x => x !== e).map(x => ({ ...x }));
+            entries.push({ from: f.from, to: f.to || f.from, kind: f.kind, title: f.title, end: f.kind === "short" ? f.end : undefined, cancelled: e.cancelled });
+            save("calSave", { entries });
+          } } }, isNew ? "הוספה" : "שמירה"),
+          h("button.ad-btn", { type: "button", on: { click: () => { st.edit = null; paint(); } } }, "ביטול")));
+    }
+    function calView() {
+      const list = st.d.calendar.filter(e => st.past || (e.to || e.from) >= todayIso());
+      const rows = list.map(e => {
+        if (st.edit === e) return h("div.ad-row.edit", null, entryForm(e, false));
+        const range = e.to && e.to !== e.from;
+        return h("div.ad-row", { class: e.cancelled ? "cancelled" : "" },
+          h("div.ad-main", null,
+            h("div.ad-date", null, range ? `${wday(e.from)} ${hebDate(e.from)} עד ${wday(e.to)} ${hebDate(e.to)}` : `${wday(e.from)} ${hebDate(e.from)}`, h("small", null, range ? ` · ${civil(e.from)}–${civil(e.to)}` : ` · ${civil(e.from)}`)),
+            h("div.ad-title", null, h("span.ad-kind." + e.kind, null, KINDS[e.kind]), " ", e.title, e.kind === "short" ? h("small", null, ` · סיום ${e.end}`) : null,
+              e.cancelled ? h("span.ad-canc", null, "מבוטל") : null)),
+          h("div.ad-acts", null,
+            h("button.ad-btn", { type: "button", on: { click: () => { st.edit = e; paint(); } } }, "עריכה"),
+            h("button.ad-btn", { type: "button", on: { click: () => save("calSave", { entries: st.d.calendar.map(x => ({ ...x, cancelled: x === e ? !x.cancelled : x.cancelled })) }) } }, e.cancelled ? "החזרה" : "ביטול")));
+      });
+      const adding = st.edit && st.edit.isNew;
+      return h("div", null,
+        h("div.ad-bar", null,
+          h("button.ad-btn.primary", { type: "button", on: { click: () => { st.edit = { isNew: true }; paint(); } } }, "＋ הוספת תאריך"),
+          h("label.ad-chk", null, h("input", { type: "checkbox", checked: st.past, on: { change: x => { st.past = x.target.checked; paint(); } } }), " הצג גם תאריכים שעברו")),
+        adding ? h("div.ad-row.edit", null, entryForm({ isNew: true }, true)) : null,
+        rows.length ? h("div.ad-list", null, rows) : h("div.dv-none", null, "אין תאריכים עתידיים."),
+        stamp(st.d.calUpdated));
+    }
+
+    // ── duty table ──
+    function dutyView() {
+      const dayChips = h("div.dv-chips", { role: "group", "aria-label": "יום" }, DAYS.map((n, d) => h("button.dv-chip", { type: "button", "aria-pressed": String(d === st.day), on: { click: () => { st.day = d; paint(); } } }, n)));
+      const dl = h("datalist", { id: "ad-names" }, (st.d.names || []).map(n => h("option", { value: n })));
+      const mark = () => { st.dirty = true; saveBtn.disabled = false; say(""); };
+      const rows = st.slots.map((s, i) => {
+        const ns = (s.days[String(st.day)] = s.days[String(st.day)] || []);
+        const inp = j => h("input", { type: "text", list: "ad-names", maxlength: "40", placeholder: j ? "תורן שני (לא חובה)" : "שם התורן", value: ns[j] || "",
+          on: { input: x => { ns[j] = x.target.value; mark(); } } });
+        return h("div.ad-row.slot", null,
+          h("div.ad-times", null,
+            h("input", { type: "time", value: s.from, "aria-label": "התחלה", on: { input: x => { s.from = x.target.value; mark(); } } }), "–",
+            h("input", { type: "time", value: s.to, "aria-label": "סיום", on: { input: x => { s.to = x.target.value; mark(); } } }),
+            s.place ? h("small", null, ` ${s.place}`) : null,
+            h("button.ad-x", { type: "button", "aria-label": "מחיקת ההפסקה", title: "מחיקת ההפסקה", on: { click: () => { st.slots.splice(i, 1); mark(); paint(); } } }, "✕")),
+          h("div.ad-names", null, inp(0), inp(1)));
+      });
+      const saveBtn = h("button.ad-btn.primary", { type: "button", disabled: !st.dirty, on: { click: () => {
+        const slots = st.slots.map(s => ({ ...s, days: Object.fromEntries(Object.entries(s.days).map(([k, v]) => [k, v.map(x => (x || "").trim()).filter(Boolean)])) }));
+        save("dutySave", { slots });
+      } } }, "שמירת הטבלה");
+      return h("div", null, dayChips, dl, h("div.ad-list", { style: "margin-top:.7rem" }, rows),
+        h("div.ad-bar", null,
+          h("button.ad-btn", { type: "button", on: { click: () => { st.slots.push({ from: "10:10", to: "10:30", place: "", days: {} }); mark(); paint(); } } }, "＋ הוספת הפסקה"), saveBtn),
+        h("p.ad-hint", null, "העריכה היא ליום שנבחר. אפשר לעבור בין הימים ולשמור פעם אחת בסוף. הסדר של שני התורנים בתא קובע את המקום, כמו שהיה."),
+        stamp(st.d.dutyUpdated));
+    }
+    function paint() {
+      const body = st.tab === "cal" ? calView() : dutyView();
+      root.replaceChildren(h("div.ad", null,
+        h("div.dv-seg", { role: "group", "aria-label": "מה לנהל" }, [["cal", "לוח שנה"], ["duty", "תורנות חצר"]].map(([k, t]) =>
+          h("button", { type: "button", "aria-pressed": String(st.tab === k), on: { click: () => { if (st.tab === "duty" && st.dirty && !confirm("יש שינויים בטבלה שלא נשמרו. לעבור בלי לשמור?")) return; st.tab = k; st.slots = JSON.parse(JSON.stringify(st.d.slots || [])); st.dirty = false; paint(); } } }, t))),
+        body, status));
+    }
+    load();
   }
 
   // ── a teacher's own duties: today / this week ────────────────────────

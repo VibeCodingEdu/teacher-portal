@@ -186,6 +186,7 @@
       return dyCall(op, { url: b.url, pupil: b.pupil, draft: b.draft, id: b.id, changes: b.changes });
     }
     if (u.pathname === "/api/notices") return dyCall("notices", {});
+    if (u.pathname === "/api/calendar") return dyCall("calendar", {});
     if (u.pathname === "/api/duty") return dyCall("myDuty", {});
     if (u.pathname === "/api/summary/options") return dyCall("sumOptions", {});
     if (u.pathname === "/api/summary") {
@@ -288,12 +289,14 @@
   // ── the school's own calendar (school-calendar.json): short days, days off, parents' evenings ──
   // Smart School does not know them; the diary shows them as notes. פארית reads /static/…, the teachers' copy ../…
   const SCHOOL_CAL = { days: {}, ranges: [] };
-  (async () => {
+  // The bot holds the live calendar (edited in the management screen); the file next to the page is only a fallback.
+  async function loadSchoolCal() {
+    try { const r = await api("/api/calendar"); if (r && r.days) { SCHOOL_CAL.days = r.days; SCHOOL_CAL.ranges = r.ranges || []; if (state && state.week) renderWeek(); return; } } catch (e) { /* use the file */ }
     for (const u of ["/static/school-calendar.json", "../school-calendar.json"]) {
       try { const r = await fetch(u, { cache: "no-cache" }); if (!r.ok) continue; Object.assign(SCHOOL_CAL, await r.json()); if (state && state.week) renderWeek(); return; } catch (e) { /* try the next */ }
     }
-  })();
-  const calOf = iso => SCHOOL_CAL.days[iso] || (SCHOOL_CAL.ranges || []).find(r => r.from <= iso && iso <= r.to) || null;
+  }
+  const calOf = iso => { const c = SCHOOL_CAL.days[iso] || (SCHOOL_CAL.ranges || []).find(r => r.from <= iso && iso <= r.to && !r.cancelled) || null; return c && !c.cancelled ? c : null; };
   const calLine = c => c.kind === "short" ? `יום מקוצר · סיום ${c.end} · ${c.title}` : c.kind === "off" ? `חופש · ${c.title}` : c.title;
   /** A day chip: "שלישי כ״א" with the civil date small beside it. */
   const dayChipLabel = iso => { const x = hebParts(parseISO(iso)); return x ? [`${dayName(iso)} ${x.day} `, h("small.dc-civil", null, dm(iso))] : [`${dayName(iso)} ${dm(iso)}`]; };
@@ -320,7 +323,7 @@
       // the Hebrew date leads. A "from / to" button is narrow: the Hebrew day and month on the first line, the weekday and civil date small under it
       text.replaceChildren(...[label ? h("span.dpb-l", null, label + " ") : null,
         h("span.dpb-h", null, x ? `${label ? "" : dayName(cur) + " "}${x.day} ${x.month}` : `${dayName(cur)} ${dm(cur)}`),
-        x ? h("small.dpb-c", null, label ? `${dayName(cur)} · ${dm(cur)}` : ` · ${dm(cur)}`) : null].filter(Boolean));
+        x ? h("small.dpb-c", null, label ? ` ${dayName(cur)} · ${dm(cur)}` : ` · ${dm(cur)}`) : null].filter(Boolean));
     };
     paint();
     btn.addEventListener("click", () => {
@@ -427,7 +430,7 @@
   async function loadDuty() {
     const out = $("#dutyOut");
     out.replaceChildren(loading("טוען את לוח התורנות…"));
-    try { const r = await api("/api/duty"); $("#view-duty h1").textContent = r.mine ? "התורנויות שלי בחצר" : "מי תורן חצר"; if (r.mine) DutyUI.mine(out, r); else DutyUI.view(out, r); }
+    try { const r = await api("/api/duty"); $("#view-duty h1").textContent = r.mine ? "התורנויות שלי בחצר" : "מי תורן חצר"; if (r.mine) DutyUI.mine(out, r); else DutyUI.view(out, r, { admin: () => api("/api/admin"), save: (op, p) => api("/api/admin", { method: "POST", body: { op, ...p } }) }); }
     catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
   }
 
@@ -2654,6 +2657,7 @@
 
   // ── start ───────────────────────────────────────────────────────────
   async function start() {
+    loadSchoolCal();
     $("#app").classList.remove("hidden");
     startNotices();
     loadWeek();

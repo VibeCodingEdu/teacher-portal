@@ -1260,7 +1260,7 @@
 
   // ── yard duty (the office): who is on duty, and the alert for lessons without a substitute ──
   /** A read-only question to the bot's direct line (the card made by the sheet). */
-  async function officeRead(op) {
+  async function officeRead(op, extra = {}) {
     if (DEMO) {
       const slots = [{ from: "07:45", to: "08:15", place: "", days: { 0: ["מנחם אפרתי"], 1: ["ערן פלדמן"], 2: ["שניאור חביב"], 3: ["ערן פלדמן"], 4: ["מנחם אפרתי"], 5: ["ערן פלדמן"] } },
         { from: "10:10", to: "10:30", place: "מגרשים דשא", days: { 0: ["נחום שטרסברג", "יעקב אוריאל ברוך"], 1: ["מנדי גרינפלד", "ברוך לינשה"], 2: ["שמואל קרישר", "שניאור חביב"], 3: ["שניאור חביב", "אברהם בוכריס"], 4: ["ברוך לינשה", "מנדי גרינפלד"], 5: ["יעקב אוריאל ברוך", "ניר צוקרמן"] } }];
@@ -1269,10 +1269,10 @@
     }
     if (!CFG.botUrl || !officeBt) throw new Error("הבוט לא זמין כרגע");
     let res;
-    try { res = await fetch(CFG.botUrl + "/office", { method: "POST", body: JSON.stringify({ bt: officeBt, op }) }); }
+    try { res = await fetch(CFG.botUrl + "/office", { method: "POST", body: JSON.stringify({ bt: officeBt, op, ...extra }) }); }
     catch (e) { throw new Error("הבוט לא זמין כרגע"); }
     const q = await res.json().catch(() => ({}));
-    if (!res.ok || !q.ok) throw new Error(q.error === "expired" ? "צריך להיכנס מחדש" : "לא הצלחתי לקרוא את הנתונים");
+    if (!res.ok || !q.ok) throw new Error(q.error === "expired" ? "צריך להיכנס מחדש" : /[א-ת]/.test(q.error || "") ? q.error : "לא הצלחתי לקרוא את הנתונים");
     return q;
   }
   /** The school's timetable and "who is free": פארית's own screen, in a frame, speaking to the bot with the office's card. */
@@ -1288,7 +1288,7 @@
     setWho();
     const out = h("div", null, loading("טוען את לוח התורנות…"));
     put($("#main"), h("h1", null, "מי תורן חצר"), tabsBar("duty"), out);
-    try { DutyUI.view(out, await officeRead("duty")); } catch (ex) { put(out, h("div.empty", null, ex.message)); }
+    try { DutyUI.view(out, await officeRead("duty"), { admin: () => officeRead("admin"), save: (op, p) => officeRead(op, p) }); } catch (ex) { put(out, h("div.empty", null, ex.message)); }
   }
   let ntTimer = null;
   async function officeNotices() {
