@@ -1297,3 +1297,10 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
 @media (max-width: 760px) { .stu-acts { gap: 4px; } .stu-q { width: 32px; height: 32px; } .stu-legend { gap: 9px; font-size: .72rem; } }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .stu-more:not(.on) { background: rgba(255,255,255,.08); } }
 :root[data-theme="dark"] .stu-more:not(.on) { background: rgba(255,255,255,.08); }
+/* icons right after the name: the name column has a fixed width so the buttons line up down the list */
+.stu-line .stu-mid { flex: 0 0 var(--stu-name-w, 9.5rem); width: var(--stu-name-w, 9.5rem); }
+.stu-line .stu-top { gap: 8px; }
+.stu-below { padding: 0 6px 10px 6px; padding-inline-start: 36px; }
+@media (min-width: 761px) { .stu-line .stu-mid { --stu-name-w: 13rem; } }
+@media (max-width: 400px) { .stu-line .stu-mid { --stu-name-w: 7.6rem; } }
+.stu-name { overflow-wrap: anywhere; }

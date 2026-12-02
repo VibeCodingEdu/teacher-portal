@@ -1555,9 +1555,12 @@
           on: { click: e => { e.stopPropagation(); remOpen = !remOpen; paint(); if (remOpen) setTimeout(() => row.querySelector(".stu-rem-in input")?.focus(), 30); } } }, "✏️");
         const more = h("button.stu-more", { type: "button", "aria-haspopup": "dialog", "aria-label": "עוד אירועים", title: "עוד אירועים",
           class: on.some(t => !isQuick(t)) ? "on" : "", on: { click: e => { e.stopPropagation(); openPicker(s, row, paint); } } }, "⋯");
+        // the icons sit right after the name (a fixed-width name column keeps them one under the other); the remark fields go on their own line below
+        const below = [remBox, ...justNotes].filter(Boolean);
         row.replaceChildren(h("div.stu-top", null,
-          h("span.stu-num", null, i + 1), h("div.stu-mid", null, h("span.stu-name", null, s.name), tags, remBox, ...justNotes),
-          h("div.stu-acts", null, ...QUICK.map(qbtn), pen, more)));
+          h("span.stu-num", null, i + 1), h("div.stu-mid", null, h("span.stu-name", null, s.name), tags),
+          h("div.stu-acts", null, ...QUICK.map(qbtn), pen, more)),
+          below.length ? h("div.stu-below", null, ...below) : null);
       }
       paints.push(paint);
       paint();
