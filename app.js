@@ -489,8 +489,7 @@
   function setWho() {
     paintBell();
     checkAdmin();
-    const phone = matchMedia("(max-width: 760px)").matches;
-    put($("#who"), ...(teacher ? [canAdmin && phone ? h("button.who-name", { type: "button", "aria-haspopup": "dialog", on: { click: adminMenu } }, teacher, " ▾") : h("span", null, teacher),
+    put($("#who"), ...(teacher ? [canAdmin ? h("button.who-name", { type: "button", "aria-haspopup": "dialog", on: { click: adminMenu } }, teacher, " ▾") : h("span", null, teacher),
       h("button", { on: { click: logout } }, "יציאה")] : []));
     const b = brandOf(), el = document.querySelector(".brand span");
     if (el) el.textContent = b;

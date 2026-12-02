@@ -299,12 +299,6 @@
       try { const r = await fetch(u, { cache: "no-cache" }); if (!r.ok) continue; Object.assign(SCHOOL_CAL, await r.json()); if (state && state.week) renderWeek(); return; } catch (e) { /* try the next */ }
     }
   }
-  document.addEventListener("click", e => {
-    if (!e.target.closest("#calAdminBtn")) return;
-    const box = h("div");
-    openSheet("ניהול לוח שנה", "הוספה, עריכה, ביטול ומחיקה של ימים מקוצרים, חופשות ואירועים", box);
-    DutyUI.calendar(box, calApi(), loadSchoolCal);
-  });
   const calOf = iso => { const c = SCHOOL_CAL.days[iso] || (SCHOOL_CAL.ranges || []).find(r => r.from <= iso && iso <= r.to && !r.cancelled) || null; return c && !c.cancelled ? c : null; };
   const calLine = c => c.kind === "short" ? `יום מקוצר · סיום ${c.end} · ${c.title}` : c.kind === "off" ? `חופש · ${c.title}` : c.title;
   /** A day chip: "שלישי כ״א" with the civil date small beside it. */
