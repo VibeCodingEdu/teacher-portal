@@ -603,7 +603,7 @@
     $("#topTabs").replaceChildren();
     $("#main").classList.add("wide");
     put($("#main"), DEMO ? h("div.empty", null, "הדשבורד לא זמין במצב הדגמה.")
-      : h("iframe.dy-frame", { src: "principal/index.html", title: "ניהולית", loading: "eager" }));
+      : h("iframe.dy-frame", { src: "principal/index.html?t=" + Math.floor(Date.now() / 600000), title: "ניהולית", loading: "eager" }));
   }
   async function showHome() {
     if (office) { showStaff(); return; }      // the office has no absences of its own: it opens on the staff
