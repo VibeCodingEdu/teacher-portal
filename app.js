@@ -426,7 +426,7 @@
       ? modal("לכבות התראות?", "לא יגיעו יותר לטלפון הזה תזכורות לתורנות והודעות על שיעורים בלי מחליף.", [["לכבות", pushOff, "danger-fill"], ["השאר", null, ""]])
       : modal("התראות לטלפון", office
           ? "הטלפון יקבל התראה כשמורה נעדר ואין תורן חצר (5 דקות לפני ההפסקה ו-5 דקות אחרי), וכשיש שיעור שעוד לא שובץ לו מחליף."
-          : "הטלפון יקבל תזכורת 10 דקות לפני כל תורנות חצר שלך, גם כשמעקבית סגורה.",
+          : "הטלפון יקבל תזכורת שעה לפני כל תורנות חצר שלך, ועוד אחת כשהיא מתחילה, גם כשמעקבית סגורה.",
           [["להפעיל", pushOn, "primary"], ["לא עכשיו", null, ""]]);
   }
 
@@ -1079,7 +1079,7 @@
 
   // ── the office (המזכירות): the whole staff ───────────────────────────────
   let staff = { items: [], teachers: [], today: "", yearStart: "" };
-  const sf = Object.assign({ mode: "day", date: "", who: "", reason: "" }, pref.get("sf") || {});
+  const sf = Object.assign({ mode: "day", date: "", who: "", reason: "" }, { mode: (pref.get("sf") || {}).mode });   // a teacher or reason filter never carries over to the next visit (it hid today's absences)
   const subsN = x => Number(String(x.subs || "").split("/")[0]) || 0;
   /** The office does not chase sick notes of absences before this date (and not of months already closed). */
   const OFFICE_NOTES_FROM = "2026-11-01";
@@ -1146,7 +1146,7 @@
     function paint() {
       if (sf.who && !r.teachers.some(t => t.name === sf.who)) sf.who = "";
       if (sf.reason && !reasons.includes(sf.reason)) sf.reason = "";
-      pref.set("sf", { mode: sf.mode, who: sf.who, reason: sf.reason });
+      pref.set("sf", { mode: sf.mode });
       const missingOnly = !!sf.missing, needOnly = !!sf.need;
       const act = [sf.who, sf.reason, missingOnly, needOnly].filter(Boolean).length;
       paintNav();
@@ -1165,7 +1165,12 @@
         && (!sf.who || x.teacher === sf.who) && (!sf.reason || x.reason === sf.reason)
         && (!needOnly || needsSubs(x, today)) && (!missingOnly || officeNeedsNote(x, today)));
       rows = rows.slice().sort((a, b) => a.from.localeCompare(b.from) || a.fromHour - b.fromHour);
-      put(note, special ? h("div.flash", null, h("span", null, needOnly ? "מוצגות כל ההיעדרויות שחסרים להן מחליפים, בכל התאריכים." : "מוצגות כל ההיעדרויות בלי אישור מחלה, בכל התאריכים."),
+      const who = sf.who ? (r.teachers.find(t => t.name === sf.who) || {}).display || sf.who : "";
+      if (!special && (sf.who || sf.reason)) {
+        put(note, h("div.flash.filt", null, h("span", null, "מסונן: ", [who && `מורה: ${who}`, sf.reason && `סיבה: ${sf.reason}`].filter(Boolean).join(" · ")),
+          h("button.linkbtn", { type: "button", on: { click: () => { sf.who = sf.reason = ""; limit = 40; paint(); } } }, "הצגת כל הצוות")));
+      }
+      else put(note, special ? h("div.flash", null, h("span", null, needOnly ? "מוצגות כל ההיעדרויות שחסרים להן מחליפים, בכל התאריכים." : "מוצגות כל ההיעדרויות בלי אישור מחלה, בכל התאריכים."),
         h("button.linkbtn", { type: "button", on: { click: () => { sf.need = sf.missing = false; limit = 40; paint(); } } }, "חזרה לתאריכים")) : null);
       put(list, ...(rows.length ? rows.slice(0, limit).map(staffSlip) : [h("div.empty", null, special ? "אין היעדרויות שמתאימות" : sf.mode === "day" ? "אין היעדרויות ביום הזה" : "אין היעדרויות בתקופה הזאת")]),
         rows.length > limit ? h("button.btn.wide", { type: "button", on: { click: () => { limit += 40; paint(); } } }, `הצגת עוד (${rows.length - limit})`) : null);
@@ -1181,7 +1186,12 @@
     }
     sf.missing = false; sf.need = false;
     paint();
-    put(body, nav, sum, note, bar, list, r.synced ? h("div.synced", null, `המצב במערכת עודכן לאחרונה: ${r.synced}`) : null);
+    const syncBtn = h("button.linkbtn", { type: "button", on: { click: async () => {
+      syncBtn.disabled = true; syncBtn.textContent = "מרענן מול שוטף…";
+      try { await botCall("refresh"); await sleep(7000); } catch (e) { toast("לא הצלחתי לרענן עכשיו. אפשר לנסות שוב בעוד רגע", true); }
+      showStaff();
+    } } }, "רענון עכשיו");
+    put(body, nav, sum, note, bar, list, r.synced ? h("div.synced", null, `המצב במערכת עודכן לאחרונה: ${r.synced} · מתעדכן אוטומטית כל 15 דקות · `, syncBtn) : null);
   }
 
   function staffSlip(x) {
@@ -1425,7 +1435,6 @@
   async function demo(action, body) {
     await new Promise(r => setTimeout(r, ["report", "change", "fix", "note", "cancel", "oReport", "oChange", "oCancel", "oNote"].includes(action) ? 2500 : 350));
     if (action === "login") {
-      if (/אבי/.test(body.name || "") && !body.code) return { ok: false, error: "needCode", message: "נדרש קוד" };
       demoOffice = /אבי/.test(body.name || "");
       return { ok: true, token: "demo", teacher: demoOffice ? "אבי צורי" : "ישראל ישראלי", role: demoOffice ? "office" : "", diary: !demoOffice };
     }

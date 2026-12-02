@@ -602,13 +602,34 @@
     const shown = rows.filter(r => (!partial || r.mine.length) && (!sm.onlyFlag || flagOf(r)));
     // the threshold acts at once (each step of the arrows, each digit); with a subject/teacher filter the percent means nothing, so it says so
     let pctT;
-    const pctIn = h("input.input.sm-pct", { type: "number", min: 1, max: 100, value: sm.pct, "aria-label": "אחוז סף", disabled: partial, on: { input: e => {
+    const pctIn = h("input.input.sm-pct", { type: "number", inputmode: "numeric", min: 1, max: 100, value: sm.pct, "aria-label": "אחוז סף", disabled: partial, on: { input: e => {
       const v = Math.round(Number(e.target.value)); if (!(v >= 1 && v <= 100)) return;
       sm.pct = v; try { localStorage.setItem("sumPct", v); } catch (x) { /* no storage */ }
       clearTimeout(pctT); pctT = setTimeout(() => { paintSum(); const n = document.querySelector(".sm-pct"); if (n) { n.focus(); n.select?.(); } }, 350); } } });
-    const flagBar = h("div.sm-flagbar", null, h("span", null, "סימון דגל כשאירועים (בלי חיזוק חיובי) מגיעים ל־"), pctIn, h("span", null, "% מהשיעורים"),
-      partial ? h("span.muted", null, "· הדגלים כבויים כשמסננים לפי מקצוע או מורה (האחוז מחושב מכל השיעורים)")
-        : h("button.chip", { type: "button", class: sm.onlyFlag ? "on" : "", on: { click: () => { sm.onlyFlag = !sm.onlyFlag; paintSum(); } } }, `רק מעל הסף (${rows.filter(flagOf).length})`));
+    const haveLessons = rows.some(r => r.l > 0), nFlag = rows.filter(flagOf).length;
+    const pctOn = haveLessons && !partial;
+    const flagBar = h("div.sm-flagbar", null,
+      h("div.sm-flagrow", null,
+        h("span", null, haveLessons ? "🚩 דגל לתלמיד שהאירועים השליליים שלו (בלי חיזוק חיובי) הם לפחות" : "🚩 דגל לתלמיד עם לפחות 5 אירועים שליליים (בדוח אין מספר שיעורים, אז לא מחשבים אחוז)"),
+        haveLessons ? pctIn : null, haveLessons ? h("span", null, "% מהשיעורים שלו") : null),
+      h("div.sm-flagrow", null,
+        partial ? h("span.muted", null, "הדגלים כבויים כשמסננים לפי מקצוע או מורה, כי מספר השיעורים הוא של כל התלמיד.")
+          : [h("b.sm-flagn", null, `${nFlag} מתוך ${rows.length}`), h("span", null, "תלמידים מסומנים בדגל"),
+             h("button.chip", { type: "button", class: sm.onlyFlag ? "on" : "", on: { click: () => { sm.onlyFlag = !sm.onlyFlag; paintSum(); } } }, sm.onlyFlag ? "מציג רק מסומנים ✓" : "להציג רק מסומנים")]),
+      haveLessons && !partial ? h("div.muted.sm-flaghow", null, "איך מחשבים: אירועים שליליים ÷ שיעורים של התלמיד. למשל 2 אירועים ב-20 שיעורים = 10%. מעלים את המספר ← פחות תלמידים מסומנים.") : null);
+    const evList = r => h("div.sm-evs", null, r.mine.slice().sort((a, b) => b.d.localeCompare(a.d) || a.h - b.h).map(e =>
+      h("div", null, h("i", { style: `background:${tColor(e.t)}` }), h("b", null, e.t), h("span", null, `${dayName(e.d)} ${dm(e.d)}${e.h ? ` · שעה ${e.h}` : ""}`),
+        h("span.muted", null, [e.m, e.u].filter(Boolean).join(" · ")), e.j ? h("span.tag", null, "מוצדק") : null)));
+    const pctOf = r => !partial && r.l && r.bad ? `${(r.bad / r.l * 100).toFixed(1).replace(/\.0$/, "")}%` : "";
+    const cardsList = h("div.sm-cards", null, shown.map(r => {
+      const open = sm.open === r.s + "|" + r.c, fl = flagOf(r), toggle = () => { sm.open = open ? null : r.s + "|" + r.c; paintSum(); };
+      return h("div.sm-stu", { class: (fl ? "flag " : "") + (open ? "open" : ""), tabindex: r.mine.length ? 0 : null, on: r.mine.length ? { click: toggle } : {} },
+        h("div.sm-stu-top", null, h("b.sm-stu-name", null, r.s), fl ? h("span.sm-flag", null, "🚩 דגל") : null, pctOf(r) ? h("span.sm-stu-pct", null, pctOf(r)) : null),
+        h("div.sm-stu-tags", null, on.map((t, i) => r.byT[i] ? h("span.sm-stu-tag", { style: `background:${tColor(t)}` }, `${t} ${r.byT[i]}`) : null),
+          r.n ? h("span.sm-stu-note", null, `📄 ${r.n}`) : null, r.l ? h("span.muted", null, `${r.l} שיעורים`) : null,
+          !r.mine.length ? h("span.muted", null, "אין אירועים") : null),
+        open ? evList(r) : null);
+    }));
     const tbl = h("table.sm-table", null,
       h("thead", null, h("tr", null, h("th", null, "תלמיד"), h("th", null, "כיתה"), h("th", null, "שיעורים"), on.map(t => h("th", { style: `color:${tColor(t)}` }, t)),
         sm.notes ? h("th", null, "הערות") : null, h("th", null, "אחוז"), h("th"))),
@@ -618,17 +639,15 @@
           keydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sm.open = open ? null : r.s + "|" + r.c; paintSum(); } } } : {} },
           h("td", null, r.s), h("td", null, r.c), h("td", null, r.l || "—"), r.byT.map(n => h("td", { class: n ? "" : "zero" }, n)),
           sm.notes ? h("td", { class: r.n ? "" : "zero" }, r.n) : null,
-          h("td", null, !partial && r.l && r.bad ? `${(r.bad / r.l * 100).toFixed(1).replace(/\.0$/, "")}%` : "—"),
+          h("td", null, pctOf(r) || "—"),
           h("td", null, fl ? h("span.sm-flag", { title: "מעל הסף שהגדרתם" }, "דגל") : null));
         if (!open) return [tr];
-        const det = h("tr.sm-det", null, h("td", { colspan: 5 + on.length + (sm.notes ? 1 : 0) }, h("div.sm-evs", null, r.mine.slice().sort((a, b) => b.d.localeCompare(a.d) || a.h - b.h).map(e =>
-          h("div", null, h("i", { style: `background:${tColor(e.t)}` }), h("b", null, e.t), h("span", null, `${dayName(e.d)} ${dm(e.d)}${e.h ? ` · שעה ${e.h}` : ""}`),
-            h("span.muted", null, [e.m, e.u].filter(Boolean).join(" · ")), e.j ? h("span.tag", null, "מוצדק") : null)))));
+        const det = h("tr.sm-det", null, h("td", { colspan: 5 + on.length + (sm.notes ? 1 : 0) }, evList(r)));
         return [tr, det];
       })));
     const dl = h("button.btn.dl", { type: "button", on: { click: () => csvOut(shown, on) } }, icon("download"), "אקסל");
     const tableCard = h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, `לפי תלמיד (${shown.length})`), dl), flagBar,
-      shown.length ? h("div.sm-scroll", null, tbl) : h("div.muted", null, "אין תלמידים לתצוגה"),
+      shown.length ? [h("div.sm-scroll", null, tbl), cardsList] : h("div.muted", null, "אין תלמידים לתצוגה"),
       h("p.muted.sm-foot", null, partial ? "בסינון לפי מקצוע או מורה אין אחוזים ודגלים, כי מספר השיעורים הוא של כל התלמיד." : "הרשימה לפי סדר האלף־בית, בלי דירוג. אחוז = אירועים מכלל השיעורים של התלמיד בתקופה."));
 
     const sc = sm.scope, scope = sc ? h("div.smx-scope", null, h("b", null, sc.names.slice(0, 4).join(" · ") + (sc.names.length > 4 ? ` ועוד ${sc.names.length - 4}` : "")),

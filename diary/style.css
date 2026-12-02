@@ -1241,3 +1241,36 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
 }
 :root[data-theme="dark"] .nt-box { background: linear-gradient(165deg, rgba(16, 26, 56, .98), rgba(10, 18, 42, .97)) !important; }
 :root[data-theme="dark"] .nt-box :is(.nt-card, textarea, select, input[type=text], input[type=date]) { background: rgba(255,255,255,.07) !important; }
+
+/* the student's line: the event, its justification and the remark are the same height and sit on one line */
+.stu-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.stu-ev { display: inline-flex; align-items: center; gap: 6px; }
+.stu-tag, .stu-just, .stu-remb {
+  box-sizing: border-box; height: 30px; min-height: 30px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: .8rem; line-height: 1; padding: 0 12px; border-radius: 999px; margin: 0; vertical-align: middle;
+}
+.stu-tag { padding: 0 4px 0 12px; gap: 6px; }
+.stu-tag-x { width: 22px; height: 22px; }
+.stu-remb { max-width: 100%; justify-content: flex-start; }
+.stu-just.done { height: 30px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; font-size: .8rem; font-weight: 700; }
+
+/* summary (תמונת מצב): the flag bar in words, and the students as cards on a phone */
+.sm-flagbar { display: grid; gap: 8px; align-items: start; }
+.sm-flagrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sm-flagn { font-size: 1.05rem; color: var(--accent); }
+.sm-flaghow { font-size: .8rem; }
+.sm-cards { display: none; }
+.sm-stu { padding: 12px 12px; border-radius: 18px; border: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 40%, transparent); display: grid; gap: 8px; }
+.sm-stu.flag { box-shadow: inset -4px 0 0 var(--danger); }
+.sm-stu.open { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.sm-stu-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sm-stu-name { flex: 1; min-width: 0; font-size: 1rem; }
+.sm-stu-pct { font-weight: 800; color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); border-radius: 999px; padding: 2px 10px; font-size: .85rem; }
+.sm-stu-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sm-stu-tag { color: #fff; font-weight: 700; font-size: .78rem; border-radius: 999px; padding: 3px 10px; }
+.sm-stu-note { font-size: .78rem; font-weight: 700; color: var(--accent); }
+@media (max-width: 760px) {
+  .sm-scroll { display: none; }
+  .sm-cards { display: grid; gap: 8px; }
+  .sm-flagrow .sm-pct { width: 72px !important; }
+}

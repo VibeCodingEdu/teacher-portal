@@ -59,17 +59,47 @@
   document.head.append(css);
 
   // ── notices ──────────────────────────────────────────────────────────
-  const NT = { host: null, dismissed: new Set() };
+  // Yard duty is told three times a day, not all day: once on the first opening in the morning, once from an hour
+  // before the duty starts, and once when it starts. What was shown is remembered per day on this phone, so a
+  // reload or a reopening does not bring it back. (The same happens as a push on the phone: bot's duty_push_job.)
+  const NT = { host: null, dismissed: new Set(), live: new Map() };
+  const seenStore = {
+    day: () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; },
+    load() { try { const o = JSON.parse(localStorage.getItem("dutySeen") || "{}"); return o.d === this.day() ? new Set(o.k || []) : new Set(); } catch (e) { return new Set(); } },
+    save(set) { try { localStorage.setItem("dutySeen", JSON.stringify({ d: this.day(), k: [...set] })); } catch (e) { /* private mode: it only means it may show again */ } },
+  };
+  const mins = hm => { const [h, m] = String(hm || "0:0").split(":").map(Number); return h * 60 + m; };
+  function dutyDue(r) {
+    const seen = seenStore.load(), now = mins(r.now), left = (r.duty || []).filter(x => x.to > r.now), due = [];
+    const cardFor = (key, title, items) => ({ key, title, items });
+    const hourKey = x => `h:${x.from}`, startKey = x => `s:${x.from}`;
+    const started = left.filter(x => x.from <= r.now), soon = left.filter(x => x.from > r.now && mins(x.from) - now <= 60);
+    if (left.length && !seen.has("m")) {                    // the morning card: all of today's duties, once
+      due.push(cardFor("m", "היום אתה תורן חצר", left));
+      seen.add("m"); [...started.map(startKey), ...soon.map(hourKey), ...started.map(hourKey)].forEach(k => seen.add(k));
+    } else {
+      const s = started.filter(x => !seen.has(startKey(x)));
+      if (s.length) { due.push(cardFor("s:" + s.map(x => x.from).join(","), "התורנות שלך התחילה", s)); s.forEach(x => { seen.add(startKey(x)); seen.add(hourKey(x)); }); }
+      const hh = soon.filter(x => !seen.has(hourKey(x)));
+      if (hh.length) { due.push(cardFor("h:" + hh.map(x => x.from).join(","), "התורנות שלך מתחילה בקרוב", hh)); hh.forEach(x => seen.add(hourKey(x))); }
+    }
+    if (due.length) seenStore.save(seen);
+    return due;
+  }
   function notices(r) {
     if (!r) return;
     if (!NT.host) { NT.host = h("div.nt-host", { role: "region", "aria-label": "הודעות להיום" }); document.body.append(NT.host); }
     const cards = [], paint = () => notices(r);
-    const duty = (r.duty || []).filter(x => x.to > r.now);
-    if (duty.length && !NT.dismissed.has("duty")) {
+    for (const c of dutyDue(r)) {                             // new cards join; shown ones stay until closed
+      if (c.key.startsWith("s:")) for (const k of [...NT.live.keys()]) if (k.startsWith("h:") && c.items.some(x => k.includes(x.from))) NT.live.delete(k);   // "starts soon" gives way to "started"
+      NT.live.set(c.key, c);
+    }
+    for (const [k, c] of NT.live) {
+      if (NT.dismissed.has(k)) continue;
       cards.push(h("div.nt-card.duty", { role: "status" }, h("div.nt-ico", { "aria-hidden": "true" }, "🔔"),
-        h("div.nt-body", null, h("b", null, "היום אתה תורן חצר"),
-          duty.map(x => h("p", null, ltr(`${x.from}–${x.to}`), x.place ? ` · ${at(x.place)}` : "", x.with && x.with.length ? ` · עם ${x.with.join(" ו")}` : "", x.from <= r.now ? " · עכשיו" : ""))),
-        h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add("duty"); paint(); } } }, "הבנתי")));
+        h("div.nt-body", null, h("b", null, c.title),
+          c.items.map(x => h("p", null, ltr(`${x.from}–${x.to}`), x.place ? ` · ${at(x.place)}` : "", x.with && x.with.length ? ` · עם ${x.with.join(" ו")}` : "", x.from <= r.now ? " · עכשיו" : ""))),
+        h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add(k); NT.live.delete(k); paint(); } } }, "הבנתי")));
     }
     const gaps = r.gaps || [], gk = gaps.map(g => `${g.teacher}:${g.hour}`).join("|");
     if (gaps.length && !NT.dismissed.has("gaps:" + gk)) {
@@ -90,7 +120,7 @@
     }
     NT.host.replaceChildren(...cards);
   }
-  notices.resetDuty = () => NT.dismissed.delete("duty");
+  notices.resetDuty = () => {};      // kept for the pages that still call it: reopening no longer brings the duty card back
 
   // ── "מי תורן חצר" ────────────────────────────────────────────────────
   function view(root, data) {
