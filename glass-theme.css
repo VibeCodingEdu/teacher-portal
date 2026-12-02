@@ -529,3 +529,12 @@ body { background: transparent; min-height: 100vh; min-height: 100dvh; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sub-row { background: rgba(255,255,255,.06); } :root:not([data-theme="light"]) .sub-row .sr-e { background: rgba(255,255,255,.08); } }
 :root[data-theme="dark"] .sub-row { background: rgba(255,255,255,.06); }
 :root[data-theme="dark"] .sub-row .sr-e { background: rgba(255,255,255,.08); }
+
+/* the login page: what is inside, as five glass chips under the headline */
+.login-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 18px; }
+.login-chip {
+  display: inline-flex; align-items: center; padding: 7px 14px; border-radius: 999px; font-size: .88rem; font-weight: 700; color: var(--accent);
+  background: linear-gradient(160deg, var(--lg-glass-1), var(--lg-glass-2));
+  box-shadow: inset 0 1px 0 var(--lg-shine), 0 0 0 1px var(--lg-rim-2), 0 6px 16px -10px rgba(20, 40, 100, .5);
+  -webkit-backdrop-filter: blur(14px) saturate(190%); backdrop-filter: blur(14px) saturate(190%);
+}

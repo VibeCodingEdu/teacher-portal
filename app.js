@@ -477,7 +477,8 @@
       codeField, go, err);
     put($("#main"), 
       h("h1", null, "שלום ", h("span.accent", null, "מורה")),
-      h("p.lead", null, `${CFG.school || ""}: דיווח על היעדרות, וצפייה בהיעדרויות שלך`),
+      h("p.lead", null, "כל הכלים הפדגוגיים בקליק אחד"),
+      h("div.login-tools", { "aria-label": "מה יש כאן" }, ["יומן כיתה", "היעדרויות", "אישורי מחלה", "מילוי מקום", "תורנות חצר"].map(t => h("span.login-chip", null, t))),
       form);
     name.focus();
   }
