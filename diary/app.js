@@ -1531,6 +1531,18 @@
       if (!want) delete draft.justify[`${s.sid}:${t.id}`];
       haptic("light"); syncFoot();
     }
+    // the three events teachers use all the time sit on the student's line as buttons; the rest are behind ⋯
+    const QUICK = [{ label: "איחור", ic: "⏰" }, { label: "חיסור", ic: "✕" }, { label: "הפרעה", ic: "⚡" }];
+    const typeBy = label => L.types.find(t => t.label === label);
+    const isQuick = t => QUICK.some(q => q.label === t.label);
+    function quickTap(s, label) {
+      const t = typeBy(label); if (!t) return;
+      if (!evOf(s, t.id)) {                       // late and absent exclude each other; a disturbance can go with either
+        const other = typeBy(label === "איחור" ? "חיסור" : label === "חיסור" ? "איחור" : "");
+        if (other && evOf(s, other.id)) toggleEv(s, other);
+      }
+      toggleEv(s, t);
+    }
     function closePicker() {
       document.querySelectorAll(".pk-scrim, .pk").forEach(e => e.remove());
       document.querySelectorAll(".stu.open").forEach(r => r.classList.remove("open"));
@@ -1601,12 +1613,11 @@
                 on: { click: e => { e.stopPropagation(); if (k in draft.justify) delete draft.justify[k]; else draft.justify[k] = ""; haptic("light"); syncFoot(); paint(); } } },
                 k in draft.justify ? "✓ הצדקה" : "הצדקה");
           return h("span.stu-ev", null,
-            h("span.stu-tag", { style: `background:${tColor(t.label)}` }, t.label,
+            isQuick(t) ? null : h("span.stu-tag", { style: `background:${tColor(t.label)}` }, t.label,
               h("button.stu-tag-x", { type: "button", "aria-label": `ביטול ${t.label}`, on: { click: e => { e.stopPropagation(); toggleEv(s, t); paint(); } } }, "✕")),
             just);
         }),
-          on.length ? h("button.stu-remb", { type: "button", class: remOf(s) ? "has" : "", on: { click: e => { e.stopPropagation(); remOpen = !remOpen; paint();
-            if (remOpen) setTimeout(() => row.querySelector(".stu-rem-in input")?.focus(), 30); } } }, remOf(s) ? "📝 " + remOf(s) : "✏️ הערה לאירוע") : null);
+          on.length && remOf(s) ? h("span.stu-remtxt", null, "📝 " + remOf(s)) : null);
         // the event's remark, typed right here
         const remBox = on.length && remOpen ? h("div.stu-rem-in", { on: { click: e => e.stopPropagation() } },
           h("input", { type: "text", maxlength: "600", value: remOf(s) || "", placeholder: "מה קרה? נשמר עם האירוע בדיווח", on: {
@@ -1616,16 +1627,28 @@
         const justNotes = on.filter(t => `${s.sid}:${t.id}` in draft.justify).map(t => { const k = `${s.sid}:${t.id}`;
           return h("label.just-note", { on: { click: e => e.stopPropagation() } }, h("span", null, `הערה להצדקת ה${t.label} (לא חובה)`),
             h("input", { type: "text", maxlength: "250", value: draft.justify[k], on: { input: e => { draft.justify[k] = e.target.value; } } })); });
-        const pick = h("button.stu-pick", { type: "button", "aria-haspopup": "dialog", on: { click: e => { e.stopPropagation(); openPicker(s, row, paint); } } },
-          on.length ? "＋" : "אירוע", h("span.stu-pick-v", { "aria-hidden": "true" }, "▾"));
-        row.replaceChildren(h("div.stu-top", { on: { click: () => openPicker(s, row, paint) } },
-          h("span.stu-num", null, i + 1), h("div.stu-mid", null, h("span.stu-name", null, s.name), tags, remBox, ...justNotes), pick));
+        const qbtn = q => { const t = typeBy(q.label); if (!t) return null; const act = evOf(s, t.id);
+          return h("button.stu-q", { type: "button", class: act ? "on" : "", "aria-pressed": act ? "true" : "false", "aria-label": q.label, title: q.label,
+            style: act ? `--qc:${tColor(q.label)}` : `--qc:${tColor(q.label)}`,
+            on: { click: e => { e.stopPropagation(); quickTap(s, q.label); paint(); } } }, q.ic); };
+        const pen = h("button.stu-q.stu-pen", { type: "button", class: remOf(s) ? "has" : "", disabled: !on.length, "aria-label": "הערה לאירוע", title: on.length ? "הערה לאירוע" : "סמן קודם אירוע",
+          on: { click: e => { e.stopPropagation(); remOpen = !remOpen; paint(); if (remOpen) setTimeout(() => row.querySelector(".stu-rem-in input")?.focus(), 30); } } }, "✏️");
+        const more = h("button.stu-more", { type: "button", "aria-haspopup": "dialog", "aria-label": "עוד אירועים", title: "עוד אירועים",
+          class: on.some(t => !isQuick(t)) ? "on" : "", on: { click: e => { e.stopPropagation(); openPicker(s, row, paint); } } }, "⋯");
+        row.replaceChildren(h("div.stu-top", null,
+          h("span.stu-num", null, i + 1), h("div.stu-mid", null, h("span.stu-name", null, s.name), tags, remBox, ...justNotes),
+          h("div.stu-acts", null, ...QUICK.map(qbtn), pen, more)));
       }
       paints.push(paint);
       paint();
       return row;
     }
     list.append(...L.students.map(studentRow));
+    // key to the icons: one line; on a phone it is dropped unless it fits on a single line
+    const legend = h("div.stu-legend", { "aria-hidden": "true" }, ...[["⏰", "איחור"], ["✕", "חיסור"], ["⚡", "הפרעה"], ["✏️", "הערה"], ["⋯", "עוד"]]
+      .map(([i, t]) => h("span", null, h("b", null, i), " " + t)));
+    list.prepend(legend);
+    requestAnimationFrame(() => { if (legend.scrollWidth > legend.clientWidth + 1) legend.remove(); });
 
     async function save() {
       saveBtn.disabled = true; saveBtn.textContent = "שומר…";

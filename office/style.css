@@ -1274,3 +1274,26 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
   .sm-cards { display: grid; gap: 8px; }
   .sm-flagrow .sm-pct { width: 72px !important; }
 }
+
+/* ── quick event buttons on the student's line (late / absent / disturbance), pencil, and the ⋯ for the rest ── */
+.stu-acts { flex: none; display: flex; align-items: center; gap: 6px; }
+.stu-q { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; font-size: .95rem; line-height: 1; cursor: pointer;
+  color: var(--qc, var(--ink-2)); background: color-mix(in srgb, var(--qc, var(--ink-2)) 12%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--qc, var(--ink-2)) 35%, transparent);
+  transition: transform .18s cubic-bezier(.25,1.25,.4,1), background .15s; }
+.stu-q:active { transform: scale(.88); }
+.stu-q.on { color: #fff; background: var(--qc); box-shadow: 0 3px 10px -2px color-mix(in srgb, var(--qc) 60%, transparent); }
+.stu-q.on::after { content: ""; }
+.stu-pen { --qc: var(--ink-2); width: 30px; height: 30px; font-size: .8rem; box-shadow: none; background: transparent; opacity: .55; }
+.stu-pen:not(:disabled) { opacity: 1; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.stu-pen.has { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.stu-pen:disabled { opacity: .25; cursor: default; }
+.stu-more { flex: none; min-width: 38px; height: 34px; padding: 0 10px; border: 0; border-radius: 999px; font-size: 1.15rem; font-weight: 900; letter-spacing: 1px; line-height: 1; color: var(--accent);
+  background: linear-gradient(180deg, rgba(255,255,255,.95), color-mix(in srgb, var(--accent) 12%, white)); box-shadow: inset 0 1px 0 #fff, 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent), 0 2px 8px -3px color-mix(in srgb, var(--accent) 50%, transparent); cursor: pointer; }
+.stu-more.on { color: #fff; background: var(--accent); box-shadow: 0 3px 10px -2px color-mix(in srgb, var(--accent) 60%, transparent); }
+.stu-remtxt { font-size: .78rem; color: var(--ink-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stu-line .stu-top { cursor: default; }
+.stu-legend { display: flex; gap: 14px; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; font-size: .78rem; color: var(--ink-2); padding: 6px 6px 8px; }
+.stu-legend b { font-weight: 800; }
+@media (max-width: 760px) { .stu-acts { gap: 4px; } .stu-q { width: 32px; height: 32px; } .stu-legend { gap: 9px; font-size: .72rem; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .stu-more:not(.on) { background: rgba(255,255,255,.08); } }
+:root[data-theme="dark"] .stu-more:not(.on) { background: rgba(255,255,255,.08); }
