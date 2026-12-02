@@ -1314,3 +1314,11 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
   .stu-more { height: 38px; min-width: 46px; }
   .stu-legend { font-size: .95rem; gap: 22px; padding: 8px 6px 10px; }
 }
+
+/* ניהול inside the timetable: only the mode buttons and the management panel */
+#view-tt.adm .nav-group, #view-tt.adm #ttThisWeek, #view-tt.adm .dp-btn, #view-tt.adm #ttDayChips, #view-tt.adm #ttWho, #view-tt.adm #ttLegend, #view-tt.adm .grid-wrap { display: none !important; }
+#ttAdmin { padding: 4px 2px 20px; }
+
+/* the three event buttons: grey and faint, like the pencil before an event is chosen; colour only once pressed */
+.stu-q:not(.on):not(.stu-pen) { --qc: var(--ink-2); color: var(--ink-2); background: transparent; box-shadow: none; opacity: .38; }
+.stu-q:not(.on):not(.stu-pen):hover { opacity: .75; background: color-mix(in srgb, var(--ink-2) 10%, transparent); }

@@ -187,6 +187,7 @@
     }
     if (u.pathname === "/api/notices") return dyCall("notices", {});
     if (u.pathname === "/api/calendar") return dyCall("calendar", {});
+    if (u.pathname === "/api/admin") return post ? dyCall(opts.body.op, { entries: opts.body.entries, slots: opts.body.slots }) : dyCall("admin", {});
     if (u.pathname === "/api/duty") return dyCall("myDuty", {});
     if (u.pathname === "/api/summary/options") return dyCall("sumOptions", {});
     if (u.pathname === "/api/summary") {
@@ -290,12 +291,20 @@
   // Smart School does not know them; the diary shows them as notes. פארית reads /static/…, the teachers' copy ../…
   const SCHOOL_CAL = { days: {}, ranges: [] };
   // The bot holds the live calendar (edited in the management screen); the file next to the page is only a fallback.
+  const calApi = () => ({ admin: () => api("/api/admin"), save: (op, p) => api("/api/admin", { method: "POST", body: { op, ...p } }) });
+  const showCalAdmin = () => { const b = $("#calAdminBtn"), t = $("#ttAdminTab"); if (b) b.classList.toggle("hidden", !SCHOOL_CAL.canEdit); if (t) t.classList.toggle("hidden", !SCHOOL_CAL.canEdit); };
   async function loadSchoolCal() {
-    try { const r = await api("/api/calendar"); if (r && r.days) { SCHOOL_CAL.days = r.days; SCHOOL_CAL.ranges = r.ranges || []; if (state && state.week) renderWeek(); return; } } catch (e) { /* use the file */ }
+    try { const r = await api("/api/calendar"); if (r && r.days) { SCHOOL_CAL.days = r.days; SCHOOL_CAL.ranges = r.ranges || []; SCHOOL_CAL.canEdit = !!r.canEdit; showCalAdmin(); if (state && state.week) renderWeek(); return; } } catch (e) { /* use the file */ }
     for (const u of ["/static/school-calendar.json", "../school-calendar.json"]) {
       try { const r = await fetch(u, { cache: "no-cache" }); if (!r.ok) continue; Object.assign(SCHOOL_CAL, await r.json()); if (state && state.week) renderWeek(); return; } catch (e) { /* try the next */ }
     }
   }
+  document.addEventListener("click", e => {
+    if (!e.target.closest("#calAdminBtn")) return;
+    const box = h("div");
+    openSheet("ניהול לוח שנה", "הוספה, עריכה, ביטול ומחיקה של ימים מקוצרים, חופשות ואירועים", box);
+    DutyUI.calendar(box, calApi(), loadSchoolCal);
+  });
   const calOf = iso => { const c = SCHOOL_CAL.days[iso] || (SCHOOL_CAL.ranges || []).find(r => r.from <= iso && iso <= r.to && !r.cancelled) || null; return c && !c.cancelled ? c : null; };
   const calLine = c => c.kind === "short" ? `יום מקוצר · סיום ${c.end} · ${c.title}` : c.kind === "off" ? `חופש · ${c.title}` : c.title;
   /** A day chip: "שלישי כ״א" with the civil date small beside it. */
@@ -1633,7 +1642,7 @@
               keydown: e => { if (e.key === "Enter") { remOpen = false; paint(); } } } })); });
         const qbtn = q => { const t = typeBy(q.label); if (!t) return null; const act = evOf(s, t.id);
           return h("button.stu-q", { type: "button", class: act ? "on" : "", "aria-pressed": act ? "true" : "false", "aria-label": q.label, title: q.label,
-            style: act ? `--qc:${tColor(q.label)}` : `--qc:${tColor(q.label)}`,
+            style: act ? `--qc:${tColor(q.label)}` : "",
             on: { click: e => { e.stopPropagation(); quickTap(s, q.label); paint(); } } }, q.ic); };
         const pen = h("button.stu-q.stu-pen", { type: "button", class: remOf(s) ? "has" : "", disabled: !on.length, "aria-label": "הערה לאירוע", title: on.length ? "הערה לאירוע" : "סמן קודם אירוע",
           on: { click: e => { e.stopPropagation(); remOpen = !remOpen; paint(); if (remOpen) setTimeout(() => row.querySelector(".stu-rem-in input")?.focus(), 30); } } }, "✏️");
@@ -1729,11 +1738,12 @@
   const tt = { weekOf: todayISO(), cache: {}, data: null, mode: "teacher", teacher: "", cls: "", day: null };
   try {
     const saved = JSON.parse(localStorage.getItem("tt") || "{}");
-    if (saved.mode) tt.mode = saved.mode;
+    if (saved.mode && saved.mode !== "admin") tt.mode = saved.mode;
     if (saved.teacher) tt.teacher = saved.teacher;
     if (saved.cls) tt.cls = saved.cls;
   } catch (e) { /* private window: start fresh */ }
   function ttSave() {
+    if (tt.mode === "admin") return;
     try { localStorage.setItem("tt", JSON.stringify({ mode: tt.mode, teacher: tt.teacher, cls: tt.cls })); } catch (e) { /* ignore */ }
   }
   $("#ttPrevWeek").onclick = () => { tt.weekOf = addDays(tt.weekOf, -7); tt.day = null; loadTT(); };
@@ -1744,6 +1754,7 @@
   document.querySelectorAll("#ttMode button").forEach(b => b.addEventListener("click", () => {
     tt.mode = b.dataset.mode; ttSave(); renderTT();
   }));
+  $("#ttAdminTab").addEventListener("click", () => { if (!tt.data) loadTT(); });
 
   async function loadTT() {
     const grid = $("#ttGrid");
@@ -1924,9 +1935,17 @@
   }
 
   function renderTT() {
+    const adm = tt.mode === "admin", box = $("#ttAdmin");
+    $("#view-tt").classList.toggle("adm", adm);
+    box.classList.toggle("hidden", !adm);
+    document.querySelectorAll("#ttMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === tt.mode));
+    if (adm) {                                           // management of the school calendar, right in the timetable
+      if (!box.dataset.on) { box.dataset.on = "1"; DutyUI.calendar(box, calApi(), loadSchoolCal); }
+      return;
+    }
+    box.dataset.on = "";
     const D = tt.data;
     if (!D) return;
-    document.querySelectorAll("#ttMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === tt.mode));
     const days = D.days, today = todayISO(), grid = $("#ttGrid");
     $("#ttWeekLabel").textContent = days.length ? `${dm(days[0].date)} עד ${dm(days[days.length - 1].date)}` : "";
     $("#ttLegend").classList.toggle("hidden", tt.mode === "free");

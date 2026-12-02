@@ -8,8 +8,8 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <script>try{var t=localStorage.getItem("diaryTheme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
-  <link rel="stylesheet" href="style.css?v=1796229547">
-  <link rel="stylesheet" href="../glass-theme.css?v=1796229547">
+  <link rel="stylesheet" href="style.css?v=1796230990">
+  <link rel="stylesheet" href="../glass-theme.css?v=1796230990">
 
 <style>
 /* teacher mode: the portal around it provides the header and the tabs; only the week and the lesson report remain */
@@ -90,6 +90,7 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
             <span><i class="mark-st todo"></i>ממתין לדוח</span>
             <span><i class="mark-st future"></i>עוד לא התקיים</span>
           </div>
+          <button class="btn ghost hidden" id="calAdminBtn" type="button">ניהול לוח שנה</button>
         </div>
         <h1 class="week-title" id="weekTitle"></h1>
         <div class="day-chips" id="dayChips"></div>
@@ -118,6 +119,7 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
             <button data-mode="teacher" role="tab">לפי מורה</button>
             <button data-mode="class" role="tab">לפי כיתה</button>
             <button data-mode="free" role="tab">מי פנוי</button>
+            <button data-mode="admin" role="tab" id="ttAdminTab" class="hidden">ניהול</button>
           </div>
           <div class="nav-group">
             <button class="icon-btn" id="ttPrevWeek" title="שבוע קודם" aria-label="שבוע קודם"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
@@ -128,6 +130,7 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
         </div>
         <div class="tt-who" id="ttWho"></div>
         <div class="day-chips" id="ttDayChips"></div>
+        <div id="ttAdmin" class="hidden"></div>
         <div class="grid-wrap"><div id="ttGrid" class="grid tt-grid"></div></div>
         <div class="tt-legend" id="ttLegend">
           <span><i class="lg lesson"></i>שיעור</span>
@@ -166,8 +169,8 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
 
   <script src="/static/duty_ui.js?v=1.35.0"></script>
   <script src="../config.js"></script>
-  <script src="duty_ui.js?v=1796229547"></script>
-  <script src="app.js?v=1796229547"></script>
-  <script src="../glass-fx.js?v=1796229547" defer></script>
+  <script src="duty_ui.js?v=1796230990"></script>
+  <script src="app.js?v=1796230990"></script>
+  <script src="../glass-fx.js?v=1796230990" defer></script>
 </body>
 </html>
