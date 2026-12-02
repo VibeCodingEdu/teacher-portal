@@ -2065,6 +2065,17 @@
   }
 
   /** One absence on one day: who, what, how much is covered, and what can be done. */
+  /** One assigned hour on the card: replace the substitute or cancel the assignment, right from the card. */
+  async function editHour(btn, a, date, hh) {
+    openAbsMenu(btn, [
+      ["החלפת מחליף", "pencil", async () => {
+        toast("⏳ בודק מי פנוי…");
+        try { const { hours } = await api(`/api/absences/${a.id}/hours?date=${date}`); const hr = hours.find(z => String(z.hour) === String(hh.hour));
+          if (hr) openReplace(a, date, hr); else toast("השעה לא נמצאה", true); } catch (err) { toast(err.message, true); }
+      }],
+      ["ביטול השיבוץ", "trash", () => removeSub(a, date, { hour: hh.hour, substitute: hh.sub }, btn), true],
+    ]);
+  }
   /** The less common actions of an absence (edit, delete) in a small menu, away from the main buttons. */
   function openAbsMenu(btn, items) {
     document.querySelectorAll(".abs-menu").forEach(m => m.remove());
@@ -2094,9 +2105,14 @@
         h("div.subs-bar", { role: "img", "aria-label": `${filled} מתוך ${total} שיעורים משובצים` }, h("span", { style: `width:${Math.round(100 * filled / total)}%` })),
         h("div.subs-text", { class: left ? "miss" : "ok" }, left ? `חסרים ${left} מחליפים` : [icon("check"), "כל השיעורים משובצים"], h("small", null, `${filled}/${total}`)))
         : h("div.subs-text.muted", null, "אין שיעורים עם כיתה"),
+      (x.hours && x.hours.length) ? h("div.subs-list", null, x.hours.map(hh => h("button.sub-row", { type: "button", class: hh.sub ? "" : "none",
+        "aria-label": hh.sub ? `שעה ${hh.hour}: ${hh.sub}. עריכה` : `שעה ${hh.hour}: ללא מחליף. שיבוץ`,
+        on: { click: e => hh.sub ? editHour(e.currentTarget, a, x.date, hh) : openSubs(a, x.date) } },
+        h("span.sr-h", null, `שעה ${hh.hour}`), h("span.sr-n", null, hh.sub || "ללא מחליף"),
+        h("span.sr-e", null, icon(hh.sub ? "pencil" : "plus"), hh.sub ? "עריכה" : "שיבוץ")))) : null,
       h("div.actions.abs-actions", null,
         left ? h("button.btn.primary.grow", { type: "button", on: { click: () => openSubs(a, x.date) } }, "שיבוץ מחליפים") : null,
-        h("button.btn", { type: "button", class: left ? "" : "grow", on: { click: () => openSummary(a, x.date) } }, left ? "סיכום" : "סיכום שיבוצים"),
+        h("button.btn", { type: "button", class: left ? "" : "grow", on: { click: () => openSummary(a, x.date) } }, left ? "סיכום" : "עריכת שיבוצים"),
         x.sickNote === undefined ? null : h("button.btn", { type: "button", on: { click: () => attachSickNote(x) } }, x.sickNote ? "קובץ נוסף" : "צירוף אישור"),
         null));
   }
@@ -2400,7 +2416,7 @@
       const ts = others.filter(t => filter === "all" || ["פנוי", "פרטני", "שהייה"].includes(t.tag));
       listEl.replaceChildren(...ts.map(t => h("button.t-btn", {
         disabled: t.tag === "נעדר",
-        on: { click: e => doAssign(a, date, hr, t, block, e.currentTarget, () => openSummary(a, date), false) },
+        on: { click: e => doAssign(a, date, hr, t, block, e.currentTarget, () => { openSummary(a, date); loadAbsences(); }, false) },
       }, h("span", null, t.name), h("span.tag", { class: TAG[t.tag] || "" }, t.tag))));
     };
     paint();
