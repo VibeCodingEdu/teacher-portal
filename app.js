@@ -388,10 +388,10 @@
       modal("התראות לטלפון", isIOS && !standalone()
         ? "באייפון ההתראות עובדות רק כשמעקבית מותקנת במסך הבית: לחצו על כפתור השיתוף (הריבוע עם החץ) ← \"הוספה למסך הבית\", פתחו את מעקבית מהאייקון החדש, ולחצו שוב על הפעמון."
         : "הדפדפן הזה לא תומך בהתראות. נסו בכרום או בספארי מעודכנים.");
-      return;
+      return false;
     }
     const perm = await Notification.requestPermission();
-    if (perm !== "granted") { modal("ההתראות חסומות", "כדי לקבל התראות צריך לאשר אותן. אפשר לשנות זאת בהגדרות האתר בדפדפן."); return; }
+    if (perm !== "granted") { modal("ההתראות חסומות", "כדי לקבל התראות צריך לאשר אותן. אפשר לשנות זאת בהגדרות האתר בדפדפן."); return false; }
     try {
       const { key } = await botCall("pushKey");
       if (!key) throw new Error("ההתראות עוד לא הופעלו בבוט");
@@ -400,8 +400,9 @@
       const r = await botCall("pushSub", { sub: sub.toJSON() });
       if (!r.on) throw new Error("הבוט לא שמר את המכשיר");
       toast("🔔 ההתראות הופעלו בטלפון הזה");
+      paintBell(); return true;
     } catch (e) { toast(e.message, true); }
-    paintBell();
+    paintBell(); return false;
   }
   async function pushOff() {
     try {
@@ -422,12 +423,35 @@
     b.replaceChildren(svg); b.classList.toggle("on", on);
     const label = on ? "התראות לטלפון: פועלות (לחיצה לכיבוי)" : "התראות לטלפון: כבויות (לחיצה להפעלה)";
     b.setAttribute("aria-label", label); b.title = label;
-    b.onclick = () => on
-      ? modal("לכבות התראות?", "לא יגיעו יותר לטלפון הזה תזכורות לתורנות והודעות על שיעורים בלי מחליף.", [["לכבות", pushOff, "danger-fill"], ["השאר", null, ""]])
-      : modal("התראות לטלפון", office
-          ? "הטלפון יקבל התראה כשמורה נעדר ואין תורן חצר (5 דקות לפני ההפסקה ו-5 דקות אחרי), וכשיש שיעור שעוד לא שובץ לו מחליף."
-          : "הטלפון יקבל תזכורת שעה לפני כל תורנות חצר שלך, ועוד אחת כשהיא מתחילה, גם כשמעקבית סגורה.",
-          [["להפעיל", pushOn, "primary"], ["לא עכשיו", null, ""]]);
+    b.onclick = () => dutyPrefs(on);
+  }
+  // The bell opens the choice of yard-duty reminders. Nothing is sent unless the teacher ticks something here.
+  async function dutyPrefs(on) {
+    let cur = { morning: false, hour: false, start: false };
+    try { const r = await botCall("pushPrefs"); if (r.prefs) cur = r.prefs; } catch (e) { toast(e.message, true); return; }
+    const opts = [["morning", "תזכורת אחת ב־09:00, ביום שיש לי תורנות"], ["hour", "שעה לפני התורנות"], ["start", "כשההפסקה שבה אני תורן מתחילה"]];
+    const sel = { ...cur };
+    const note = h("p.pf-note", null, "");
+    const sync = () => { note.textContent = Object.values(sel).some(Boolean) ? "" : "לא סימנת תזכורת, לכן לא תקבל התראות תורנות."; };
+    const rows = opts.map(([k, label]) => {
+      const cb = h("input", { type: "checkbox", checked: !!sel[k], on: { change: () => { sel[k] = cb.checked; sync(); } } });
+      return h("label.pf-row", null, cb, h("span", null, label));
+    });
+    sync();
+    const body = h("div.pf", null, h("p", null, "באילו תזכורות לתורנות חצר תרצה לקבל לטלפון הזה? אם לא תסמן כלום, לא תקבל."), ...rows, note,
+      office ? h("p.pf-note", null, "התראות על מורה נעדר בלי תורן חצר ועל שיעורים בלי מחליף ממשיכות להגיע, בנפרד מהבחירה הזאת.") : null);
+    const save = async () => {
+      const any = Object.values(sel).some(Boolean);
+      let ok = true;
+      if (any && !on) ok = await pushOn();            // first call in the click, so the browser's permission question still works
+      if (!ok) return;
+      try {
+        await botCall("pushPrefs", { prefs: sel });
+        toast(any ? "🔔 נשמר. תקבל את התזכורות שסימנת" : "נשמר. לא תקבל תזכורות תורנות");
+      } catch (e) { toast(e.message, true); }
+    };
+    modal("🔔 תזכורות לתורנות חצר", body,
+      [["שמירה", save, "primary"], on ? ["כיבוי ההתראות בטלפון הזה", pushOff, "danger-fill"] : null, ["ביטול", null, ""]].filter(Boolean));
   }
 
   function setWho() {
