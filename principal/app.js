@@ -159,6 +159,7 @@
     if (u.pathname === "/api/summary/options") return prCall("sumOptions");
     if (u.pathname === "/api/summary" && post) return prCall("sum", { objects: opts.body.objects, division: opts.body.division, dates: opts.body.dates, what: opts.body.what });
     if (u.pathname === "/api/calendar") return prCall("calendar");
+    if (u.pathname === "/api/prefs") return post ? prCall("prefsSet", { prefs: opts.body.prefs }) : prCall("prefsGet");
     throw new Error("זה לא זמין כאן");
   }
   async function apiUpload() { throw new Error("זה לא זמין כאן"); }
@@ -360,13 +361,15 @@
 
   function showView(v) {
     document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.dataset.view === v));
-    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
+    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty", "today", "limits"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
     if (v === "fills") loadFills();
     if (v === "absences") loadAbsences();
     if (v === "tt") loadTT();
     if (v === "sum") loadSummary();
     if (v === "dash") loadDash();
     if (v === "duty") loadDuty();
+    if (v === "today") loadToday();
+    if (v === "limits") loadLimits();
   }
 
   /** "מי תורן חצר": the whole table, by day, by hour or by week. */
@@ -2612,8 +2615,91 @@
   async function start() {
     loadSchoolCal();
     $("#app").classList.remove("hidden");
-    showView("dash");
+    showView("today");
   }
+  // ── ניהולית: the live "today" board, alerts and the thresholds the principal sets himself ──
+  const PX = { prefs: null, limits: null };
+  const PX_FIELDS = [
+    ["window", "תקופת הבדיקה", "ימים אחורה", "החריגות נבדקות על התקופה הזו"],
+    ["teacherDays", "מורה נעדר", "ימי היעדרות או יותר", "מורה שנעדר מספר ימים כזה בתקופה יופיע כחריגה"],
+    ["classLoss", "כיתה שנפגעה", "שיעורים או יותר", "כיתה שנשארה בלי מורה מספר שיעורים כזה בתקופה"],
+    ["uncovered", "שיעורים בלי מילוי", "אחוז או יותר", "אחוז השיעורים שלא מולאו מתוך כל מה שנפגע"],
+    ["studentEvents", "אירועי תלמיד", "אירועים או יותר", "תלמיד עם כל כך הרבה אירועים בתקופה (מסך תלמידים)"],
+  ];
+  async function pxPrefs() {
+    if (!PX.prefs) { const r = await api("/api/prefs"); PX.prefs = r.prefs; PX.limits = r.limits; }
+    return PX.prefs;
+  }
+  function pxTabs() {
+    const bar = document.querySelector(".tab[data-view]").parentElement;
+    const mk = (v, t, d) => { const b = h("button.tab", { type: "button", role: "tab", "data-view": v, on: { click: () => showView(v) } });
+      b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg><span class="t-full">${t}</span><span class="t-short">${t}</span>`; return b; };
+    bar.prepend(mk("today", "היום", '<circle cx="12" cy="12" r="8.6"/><path d="M12 7.4V12l3.1 2"/>'));
+    bar.append(mk("limits", "הגדרות", '<path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/>'));
+    const main = $("#view-dash").parentElement;
+    for (const [v, t] of [["today", "היום"], ["limits", "הגדרות"]]) {
+      main.append(h("section.view.hidden", { id: "view-" + v }, h("h1.week-title", null, t), h("div", { id: v + "Out" })));
+    }
+  }
+  const pxIso = d => { const z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
+  function pxAlerts(D, P) {
+    const out = [];
+    const perT = {};
+    for (const x of D.days) (perT[x.t] = perT[x.t] || new Set()).add(x.d);
+    for (const [t, s] of Object.entries(perT)) if (s.size >= P.teacherDays) out.push({ lvl: 2, t: `${t}: ${s.size} ימי היעדרות`, tab: "dash" });
+    const perC = {};
+    for (const x of D.lessons) { const c = objInfo({ label: x.l, group: true }).cls; if (c) perC[c] = (perC[c] || 0) + 1; }
+    for (const [c, n] of Object.entries(perC)) if (n >= P.classLoss) out.push({ lvl: 1, t: `כיתה ${c}: ${n} שיעורים בלי המורה`, tab: "dash" });
+    const n = D.lessons.length, un = D.lessons.filter(x => !x.f).length, pc = n ? Math.round(un / n * 100) : 0;
+    if (n && pc >= P.uncovered) out.push({ lvl: 2, t: `${pc}% מהשיעורים שנפגעו לא מולאו (${un} מתוך ${n})`, tab: "dash" });
+    return out.sort((a, b) => b.lvl - a.lvl);
+  }
+  async function loadToday() {
+    const out = $("#todayOut");
+    out.replaceChildren(loading("קורא את מצב היום…"));
+    try {
+      const P = await pxPrefs(), now = new Date(), t0 = pxIso(now);
+      const from = pxIso(new Date(now.getTime() - P.window * 864e5));
+      const [T, W] = await Promise.all([api(`/api/dashboard?from=${t0}&to=${t0}`), api(`/api/dashboard?from=${from}&to=${t0}`)]);
+      const stat = (n, t, c) => h("div.stat", null, h("b", { style: c ? `color:${c}` : "" }, n), h("span", null, t));
+      const un = T.lessons.filter(x => !x.f).length;
+      const stats = h("div.sm-stats", null, stat(T.days.length, "מורים נעדרים היום"), stat(T.lessons.length, "שיעורים בלי המורה"),
+        stat(T.lessons.length - un, "מולאו", "var(--ok, #2a9d5c)"), stat(un, "בלי מילוי", un ? "var(--bad, #d64545)" : ""));
+      const rows = T.days.sort((a, b) => a.t.localeCompare(b.t, "he")).map(d => {
+        const ls = T.lessons.filter(x => x.t === d.t).sort((a, b) => (+a.h || 0) - (+b.h || 0));
+        return h("div.sm-row", null, h("b", null, d.t), h("span.muted", null, ` · ${d.r || "ללא סיבה"}`),
+          h("div.muted", null, ls.length ? ls.map(x => `שעה ${x.h}: ${objInfo({ label: x.l, group: true }).cls || x.l} ${x.f ? "✔ מולא" : "✖ ללא מילוי"}`).join("  ·  ") : "כל היום / ללא שיעורים"));
+      });
+      const al = pxAlerts(W, P);
+      const alertCard = h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, `חריגות ב־${P.window} הימים האחרונים`)),
+        al.length ? al.map(a => h("div.sm-row", { style: "cursor:pointer", on: { click: () => showView(a.tab) } }, (a.lvl > 1 ? "🔴 " : "🟠 ") + a.t))
+          : h("div.muted", null, "אין חריגות לפי הספים שהגדרת ✔"), h("div.muted", { style: "margin-top:8px" }, "אפשר לשנות את הספים במסך ההגדרות"));
+      out.replaceChildren(stats, alertCard, h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, "מי נעדר היום")),
+        rows.length ? rows : h("div.muted", null, "אף מורה לא נעדר היום ✔")));
+    } catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
+  }
+  async function loadLimits() {
+    const out = $("#limitsOut");
+    out.replaceChildren(loading());
+    try {
+      const P = await pxPrefs();
+      const cur = { ...P }, status = h("span.muted", { role: "status" });
+      let timer;
+      const save = () => { clearTimeout(timer); timer = setTimeout(async () => {
+        try { const r = await api("/api/prefs", { method: "POST", body: { prefs: cur } }); PX.prefs = r.prefs; status.textContent = "נשמר ✔"; }
+        catch (e) { status.textContent = e.message; } }, 400); };
+      const card = h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, "ספי התראה"), status),
+        h("p.muted", null, "כל שינוי נשמר מיד. החריגות מופיעות במסך ״היום״."),
+        PX_FIELDS.map(([k, title, unit, hint]) => {
+          const [lo, hi] = PX.limits[k], val = h("b", null, `${cur[k]} ${unit}`);
+          const range = h("input", { type: "range", min: lo, max: hi, value: cur[k], "aria-label": title, style: "width:100%", on: { input: e => { cur[k] = +e.target.value; num.value = cur[k]; val.textContent = `${cur[k]} ${unit}`; status.textContent = ""; save(); } } });
+          const num = h("input", { type: "number", min: lo, max: hi, value: cur[k], style: "width:70px", "aria-label": title, on: { input: e => { const v = Math.min(hi, Math.max(lo, +e.target.value || lo)); cur[k] = v; range.value = v; val.textContent = `${v} ${unit}`; status.textContent = ""; save(); } } });
+          return h("div.sm-row", null, h("div", null, h("b", null, title + ": "), val), h("div.muted", null, hint), h("div", { style: "display:flex;gap:10px;align-items:center" }, range, num));
+        }));
+      out.replaceChildren(card);
+    } catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
+  }
+  pxTabs();
   (async () => {
     if (tg) { tg.ready(); tg.expand(); }
     applyTheme(themeMode());
