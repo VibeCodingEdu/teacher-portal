@@ -483,17 +483,24 @@
     const back = h("div.modal-back", { role: "presentation" });
     const close = () => back.remove();
     const item = (t, fn) => h("button.btn.wide", { type: "button", on: { click: () => { close(); fn(); } } }, t);
-    back.append(h("div.modal", { role: "dialog", "aria-modal": "true", "aria-label": "ניהול" },
-      h("h3", null, "ניהול"),
-      h("div.adm-menu", null, item("ניהול לוח שנה", () => adminSheet("ניהול לוח שנה", "calendar")), item("ניהול תורנויות", () => adminSheet("ניהול תורנויות חצר", "duty")),
+    const snd = h("button.btn.wide", { type: "button" });
+    const sndPaint = () => { snd.textContent = window.DutyUI && DutyUI.sound.isOn() ? "🔊 צליל התראות: פועל" : "🔇 צליל התראות: כבוי"; };
+    snd.addEventListener("click", () => { if (!window.DutyUI) return; DutyUI.sound.set(!DutyUI.sound.isOn()); sndPaint(); DutyUI.sound.unlock(); DutyUI.sound.chime(); });
+    sndPaint();
+    back.append(h("div.modal", { role: "dialog", "aria-modal": "true", "aria-label": teacher },
+      h("h3", null, teacher),
+      h("div.adm-menu", null, snd,
+        ...(canAdmin ? [item("ניהול לוח שנה", () => adminSheet("ניהול לוח שנה", "calendar")), item("ניהול תורנויות", () => adminSheet("ניהול תורנויות חצר", "duty"))] : []),
         h("button.btn.ghost.wide", { type: "button", on: { click: close } }, "סגירה"))));
     back.addEventListener("click", e => { if (e.target === back) close(); });
     document.body.append(back);
   }
+  // a page of ours that is open plays the chime when a push arrives (a closed page: the system's own sound)
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.type === "push" && window.DutyUI) DutyUI.sound.chime(); });
   function setWho() {
     paintBell();
     checkAdmin();
-    put($("#who"), ...(teacher ? [canAdmin ? h("button.who-name", { type: "button", "aria-haspopup": "dialog", on: { click: adminMenu } }, teacher, " ▾") : h("span", null, teacher),
+    put($("#who"), ...(teacher ? [h("button.who-name", { type: "button", "aria-haspopup": "dialog", on: { click: adminMenu } }, teacher, " ▾"),
       h("button", { on: { click: logout } }, "יציאה")] : []));
     const b = brandOf(), el = document.querySelector(".brand span");
     if (el) el.textContent = b;

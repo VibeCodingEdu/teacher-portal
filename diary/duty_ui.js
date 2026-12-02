@@ -93,6 +93,31 @@
   `;
   document.head.append(css);
 
+  // ── a pleasant chime (made in the browser, no file) for new alerts while the page is open ──
+  // Closed page / locked phone: the system plays its own notification sound, a page cannot choose it.
+  const Sound = {
+    ctx: null,
+    isOn() { try { return localStorage.getItem("sound") !== "off"; } catch (e) { return true; } },
+    set(v) { try { localStorage.setItem("sound", v ? "on" : "off"); } catch (e) { /* private mode */ } },
+    unlock() {                                                    // browsers allow sound only after a touch or click on the page
+      try { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; this.ctx = this.ctx || new C(); if (this.ctx.state === "suspended") this.ctx.resume(); } catch (e) { /* no sound */ }
+    },
+    chime(urgent) {
+      if (!this.isOn()) return;
+      try {
+        this.unlock(); const c = this.ctx; if (!c || c.state !== "running") return;
+        const notes = urgent ? [659.25, 783.99, 987.77] : [783.99, 1046.5], t0 = c.currentTime + 0.02;
+        notes.forEach((f, i) => {
+          const o = c.createOscillator(), g = c.createGain(), t = t0 + i * 0.16;
+          o.type = "sine"; o.frequency.value = f;
+          g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+          o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.75);
+        });
+      } catch (e) { /* no sound */ }
+    },
+  };
+  ["pointerdown", "keydown", "touchstart"].forEach(ev => document.addEventListener(ev, () => Sound.unlock(), { passive: true }));
+
   // ── notices ──────────────────────────────────────────────────────────
   // Yard duty is told three times a day, not all day: once on the first opening in the morning, once from an hour
   // before the duty starts, and once when it starts. What was shown is remembered per day on this phone, so a
@@ -154,6 +179,10 @@
         h("button.nt-x", { type: "button", "aria-label": "סגירה", on: { click: () => { NT.dismissed.add("dg:" + dk); paint(); } } }, "הבנתי")));
     }
     NT.host.replaceChildren(...cards);
+    const keys = [...[...NT.live.keys()].filter(k => !NT.dismissed.has(k)), ...(gaps.length && !NT.dismissed.has("gaps:" + gk) ? ["gaps:" + gk] : []), ...(dg.length && !NT.dismissed.has("dg:" + dk) ? ["dg:" + dk] : [])];
+    NT.sounded = NT.sounded || new Set();
+    const fresh = keys.filter(k => !NT.sounded.has(k));
+    if (fresh.length) { fresh.forEach(k => NT.sounded.add(k)); Sound.chime(fresh.some(k => k.startsWith("gaps:") || k.startsWith("dg:"))); }
   }
   notices.resetDuty = () => {};      // kept for the pages that still call it: reopening no longer brings the duty card back
 
@@ -437,7 +466,7 @@
     paint();
   }
 
-  window.DutyUI = { notices, view, mine, calendar: (root, api, onChange) => admin(root, api, { only: "cal", onChange }),
+  window.DutyUI = { notices, view, mine, sound: Sound, calendar: (root, api, onChange) => admin(root, api, { only: "cal", onChange }),
     duty: (root, api, onChange) => admin(root, api, { only: "duty", onChange }) };
 
   // ── message to a teacher (WhatsApp / SMS): a button next to a teacher in the assignment lists ──────────────

@@ -262,6 +262,13 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", getComputedStyle(document.body).backgroundColor);
   }
+  // sound of new alerts while the page is open (on / off, remembered on this device)
+  (function () {
+    const b = $("#soundBtn"); if (!b || !window.DutyUI) return;
+    const paint = () => { const on = DutyUI.sound.isOn(); b.textContent = on ? "🔊" : "🔇"; const t = on ? "צליל התראות: פועל (לחיצה לכיבוי)" : "צליל התראות: כבוי (לחיצה להפעלה)"; b.title = t; b.setAttribute("aria-label", t); };
+    b.addEventListener("click", () => { DutyUI.sound.set(!DutyUI.sound.isOn()); paint(); DutyUI.sound.unlock(); DutyUI.sound.chime(); });
+    paint();
+  })();
   $("#themeBtn").addEventListener("click", () => {
     const next = shownTheme(themeMode()) === "dark" ? "light" : "dark";
     try { localStorage.setItem("diaryTheme", next); } catch (e) { /* private mode */ }
