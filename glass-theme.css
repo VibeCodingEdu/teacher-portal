@@ -538,3 +538,17 @@ body { background: transparent; min-height: 100vh; min-height: 100dvh; }
   box-shadow: inset 0 1px 0 var(--lg-shine), 0 0 0 1px var(--lg-rim-2), 0 6px 16px -10px rgba(20, 40, 100, .5);
   -webkit-backdrop-filter: blur(14px) saturate(190%); backdrop-filter: blur(14px) saturate(190%);
 }
+
+/* date buttons: Hebrew date large, the civil date small; on a phone the "from / to" buttons stack their text so they never overlap */
+.dp-btn .dpb-c { font-size: .72em; opacity: .7; font-weight: 500; }
+@media (max-width: 760px) {
+  .dp-btn { min-width: 0; }
+  .dp-btn > span { min-width: 0; }
+  .dp-btn.has-label { flex-direction: row; align-items: center; padding: 6px 10px; gap: 6px; }
+  .dp-btn.has-label > span { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; overflow: hidden; }
+  .dp-btn.has-label .dpb-l { font-size: .72rem; color: var(--muted); }
+  .dp-btn.has-label .dpb-h { font-weight: 700; white-space: nowrap; }
+  .dp-btn.has-label .dpb-c { display: block; }
+  #absRange { display: grid; grid-template-columns: 40px 1fr 1fr 40px; gap: 6px; align-items: stretch; }
+  #absRange .dp-btn { width: 100%; }
+}

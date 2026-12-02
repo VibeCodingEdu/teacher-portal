@@ -245,7 +245,8 @@
       e.stopPropagation(); b.disabled = true;
       try { await ctSend(kind, name, await getCtx()); } catch (err) { (onError || alert)(err.message); }
       b.disabled = false;
-    } } }, kind === "before" ? (ch === "sms" ? "✉ סמס" : "✉ וואטסאפ") : (ch === "sms" ? "✉ הודעת שיבוץ" : "✉ הודעת שיבוץ"));
+    } } });
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="m4.5 8.5 7.5 5.2 7.5-5.2"/></svg>';   // just an envelope: WhatsApp or SMS is decided by the sheet
     return b;
   }
   async function ctRefresh() {
@@ -258,11 +259,12 @@
   };
   const msgCss = document.createElement("style");
   msgCss.textContent = `
-    .msg-btn{flex:none;border:0;border-radius:999px;padding:0 12px;min-height:36px;font:inherit;font-size:.78rem;font-weight:700;cursor:pointer;color:var(--accent,#2563eb);
-      background:rgba(255,255,255,.9);box-shadow:inset 0 1px 0 #fff,0 0 0 1px var(--line,rgba(15,27,51,.12));white-space:nowrap}
+    .msg-btn{flex:none;width:38px;height:38px;border:0;border-radius:50%;padding:0;display:inline-grid;place-items:center;cursor:pointer;color:var(--accent,#2563eb);
+      background:rgba(255,255,255,.9);box-shadow:inset 0 1px 0 #fff,0 0 0 1px var(--line,rgba(15,27,51,.12))}
+    .msg-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
     .msg-btn:disabled{opacity:.5}
-    .t-row{display:flex;gap:6px;align-items:stretch}.t-row>.t-btn{flex:1;min-width:0}
-    .pick-row{display:flex;gap:6px;align-items:stretch}.pick-row>.pick-item{flex:1;min-width:0}
+    .t-row{display:flex;gap:6px;align-items:center}.t-row>.t-btn{flex:1;min-width:0}
+    .pick-row{display:flex;gap:6px;align-items:center}.pick-row>.pick-item{flex:1;min-width:0}
     @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .msg-btn{background:rgba(255,255,255,.08)}}
     :root[data-theme="dark"] .msg-btn{background:rgba(255,255,255,.08)}`;
   document.head.append(msgCss);

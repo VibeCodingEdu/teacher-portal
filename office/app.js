@@ -234,7 +234,12 @@
     let cur = value;
     const text = h("span");
     const btn = h("button.dp-btn", { type: "button", "aria-haspopup": "dialog" }, icon("cal"), text);
-    const paint = () => { const x = hebParts(parseISO(cur)); text.textContent = (label ? label + " " : "") + `${dayName(cur)} ${x ? x.day + " " + x.month + " · " : ""}${dm(cur)}`; };
+    if (label) btn.classList.add("has-label");
+    const paint = () => {
+      const x = hebParts(parseISO(cur));
+      text.replaceChildren(...[label ? h("span.dpb-l", null, label + " ") : null, h("span.dpb-h", null, `${dayName(cur)} ${x ? x.day + " " + x.month : dm(cur)}`),
+        x ? h("small.dpb-c", null, ` · ${dm(cur)}`) : null].filter(Boolean));
+    };
     paint();
     btn.addEventListener("click", () => {
       if (openPop && openPop.owner === btn) { closePop(); return; }
@@ -2394,7 +2399,7 @@
           h("td", null, x.hour), h("td", null, shortLesson(x.lesson)),
           h("td", null, x.substitute ? x.substitute : h("span.tag.busy", null, "לא שובץ")),
           h("td.sum-act", null,
-            x.substitute && window.ContactUI && ContactUI.channel(x.substitute) ? h("button.btn.small", { type: "button", on: { click: () => sendAssignedMessage(a, date, x.substitute, x.hour) } }, "✉ הודעה") : null,
+            x.substitute && window.ContactUI && ContactUI.channel(x.substitute) ? h("button.btn.small", { type: "button", title: "הודעת שיבוץ", "aria-label": `הודעת שיבוץ ל${x.substitute}`, on: { click: () => sendAssignedMessage(a, date, x.substitute, x.hour) } }, "✉") : null,
             h("button.btn.small", { on: { click: () => openReplace(a, date, x) } }, x.substitute ? "החלפה" : "שיבוץ"),
             x.substitute ? h("button.btn.small.danger", { on: { click: e => removeSub(a, date, x, e.currentTarget) } }, "ביטול") : null)))))
         : h("div.empty-state", null, "אין למורה שיעורים עם כיתה בשעות האלה"));
