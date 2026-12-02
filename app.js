@@ -423,7 +423,11 @@
     b.replaceChildren(svg); b.classList.toggle("on", on);
     const label = on ? "התראות לטלפון: פועלות (לחיצה לכיבוי)" : "התראות לטלפון: כבויות (לחיצה להפעלה)";
     b.setAttribute("aria-label", label); b.title = label;
-    b.onclick = () => dutyPrefs(on);
+    // the office has no yard duty, so no duty reminders to choose: the bell is a plain on / off for its alerts
+    b.onclick = () => !office ? dutyPrefs(on) : on
+      ? modal("לכבות התראות?", "לא יגיעו יותר לטלפון הזה התראות על מורה נעדר בלי תורן חצר ועל שיעורים בלי מחליף.", [["לכבות", pushOff, "danger-fill"], ["השאר", null, ""]])
+      : modal("התראות לטלפון", "הטלפון יקבל התראה כשמורה נעדר ואין תורן חצר (5 דקות לפני ההפסקה ו-5 דקות אחרי), וכשיש שיעור שעוד לא שובץ לו מחליף.",
+          [["להפעיל", pushOn, "primary"], ["לא עכשיו", null, ""]]);
   }
   // The bell opens the choice of yard-duty reminders. Nothing is sent unless the teacher ticks something here.
   async function dutyPrefs(on) {
