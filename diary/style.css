@@ -1304,3 +1304,4 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
 @media (min-width: 761px) { .stu-line .stu-mid { --stu-name-w: 13rem; } }
 @media (max-width: 400px) { .stu-line .stu-mid { --stu-name-w: 7.6rem; } }
 .stu-name { overflow-wrap: anywhere; }
+.stu-acts { flex-wrap: nowrap; }

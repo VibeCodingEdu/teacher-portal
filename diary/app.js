@@ -1620,13 +1620,14 @@
           on.length && remOf(s) ? h("span.stu-remtxt", null, "📝 " + remOf(s)) : null);
         // the event's remark, typed right here
         const remBox = on.length && remOpen ? h("div.stu-rem-in", { on: { click: e => e.stopPropagation() } },
-          h("input", { type: "text", maxlength: "600", value: remOf(s) || "", placeholder: "מה קרה? נשמר עם האירוע בדיווח", on: {
+          h("input", { type: "text", maxlength: "600", enterkeyhint: "done", value: remOf(s) || "", placeholder: "מה קרה? נשמר עם האירוע בדיווח", on: {
             input: e => { if (e.target.value === s.remark) delete draft.remarks[s.sid]; else draft.remarks[s.sid] = e.target.value; row.classList.toggle("changed", true); syncFoot(); },
             keydown: e => { if (e.key === "Enter") { remOpen = false; paint(); } } } })) : null;
         // a justification's own remark
-        const justNotes = on.filter(t => `${s.sid}:${t.id}` in draft.justify).map(t => { const k = `${s.sid}:${t.id}`;
+        const justNotes = !remOpen ? [] : on.filter(t => `${s.sid}:${t.id}` in draft.justify).map(t => { const k = `${s.sid}:${t.id}`;
           return h("label.just-note", { on: { click: e => e.stopPropagation() } }, h("span", null, `הערה להצדקת ה${t.label} (לא חובה)`),
-            h("input", { type: "text", maxlength: "250", value: draft.justify[k], on: { input: e => { draft.justify[k] = e.target.value; } } })); });
+            h("input", { type: "text", maxlength: "250", enterkeyhint: "done", value: draft.justify[k], on: { input: e => { draft.justify[k] = e.target.value; },
+              keydown: e => { if (e.key === "Enter") { remOpen = false; paint(); } } } })); });
         const qbtn = q => { const t = typeBy(q.label); if (!t) return null; const act = evOf(s, t.id);
           return h("button.stu-q", { type: "button", class: act ? "on" : "", "aria-pressed": act ? "true" : "false", "aria-label": q.label, title: q.label,
             style: act ? `--qc:${tColor(q.label)}` : `--qc:${tColor(q.label)}`,
