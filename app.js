@@ -126,6 +126,7 @@
   let token = store.get("tp_token"), teacher = store.get("tp_teacher");
   let office = store.get("tp_office") === "1";   // the secretary's account: also sees the whole staff
   let diaryOn = store.get("tp_diary") === "1";   // the personal diary is switched on for this teacher (in the sheet)
+  let principal = store.get("tp_principal") === "1";   // the principal's account (ניהולית): a read-only dashboard
   let officeBt = store.get("tp_bt") || "";      // its entry card for the bot's public line (refreshed with every staff load)
   async function call(action, body = {}) {
     let data;
@@ -355,7 +356,7 @@
 
   // ── screens ──────────────────────────────────────────────────────────
   /** The page is "מעקבית"; for Avi Tzuri it is "צורית" (the name in the header and in the browser tab). */
-  const brandOf = () => /^\s*(אבי צורי|צורי אבי)\s*$/.test(teacher || "") ? "צורית" : "מעקבית";
+  const brandOf = () => principal ? "ניהולית" : /^\s*(אבי צורי|צורי אבי)\s*$/.test(teacher || "") ? "צורית" : "מעקבית";
   // ── notifications on the phone (yard duty, no duty teacher, lessons without a substitute) ──
   // The bot sends them through the phone's push service, even when this page is closed.
   const BELL = '<path class="f" d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>';
@@ -510,7 +511,7 @@
     document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", tz ? "apple-touch-icon-tzurit.png" : "apple-touch-icon.png");
     document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", b);
   }
-  function logout() { $("#topTabs").replaceChildren(); canAdmin = null; token = teacher = null; office = false; officeBt = ""; diaryOn = false; store.del("tp_bt"); store.del("tp_diary"); store.del("tp_token"); store.del("tp_teacher"); store.del("tp_office"); pref.del("fl"); pref.del("filt"); pref.del("sf"); setWho(); showLogin(); }
+  function logout() { $("#topTabs").replaceChildren(); canAdmin = null; token = teacher = null; principal = false; store.del("tp_principal"); office = false; officeBt = ""; diaryOn = false; store.del("tp_bt"); store.del("tp_diary"); store.del("tp_token"); store.del("tp_teacher"); store.del("tp_office"); pref.del("fl"); pref.del("filt"); pref.del("sf"); setWho(); showLogin(); }
 
   function showLogin(msg = "") {
     onHome = false;
@@ -531,6 +532,7 @@
       try {
         const r = await call("login", { name: name.value, id: id.value, code: code.value });
         token = r.token; teacher = r.teacher; store.set("tp_token", token); store.set("tp_teacher", teacher);
+        principal = r.role === "principal"; store.set("tp_principal", principal ? "1" : "");
         office = r.role === "office"; store.set("tp_office", office ? "1" : "");
         officeBt = office ? r.bt || "" : ""; store.set("tp_bt", officeBt);
         diaryOn = !!r.diary && !office; store.set("tp_diary", diaryOn ? "1" : "");
@@ -593,7 +595,16 @@
   }
 
   /** The first screen after entering: the class diary for teachers who have one, else the absences. */
-  function landing() { if (diaryOn && !office) showDiary(); else showHome(); }
+  function landing() { if (principal) showPrincipal(); else if (diaryOn && !office) showDiary(); else showHome(); }
+  /** ניהולית: the principal's read-only dashboard (a frame with the dashboard screens; its own entry card is fetched inside). */
+  function showPrincipal() {
+    onHome = false; onStaff = false;
+    setWho();
+    $("#topTabs").replaceChildren();
+    $("#main").classList.add("wide");
+    put($("#main"), DEMO ? h("div.empty", null, "הדשבורד לא זמין במצב הדגמה.")
+      : h("iframe.dy-frame", { src: "principal/index.html", title: "ניהולית", loading: "eager" }));
+  }
   async function showHome() {
     if (office) { showStaff(); return; }      // the office has no absences of its own: it opens on the staff
     onHome = true; onStaff = false;

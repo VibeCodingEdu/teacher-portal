@@ -1,0 +1,2625 @@
+/* פארית: weekly schedule, lesson diary, absences and substitutes.
+   Talks to the bot's own server (/api/...). No framework. */
+(() => {
+  "use strict";
+
+  const DAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+  const tg = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData
+    ? window.Telegram.WebApp : null;
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const state = { weekOf: todayISO(), week: null, selDay: null, absDate: todayISO(), meta: null };
+
+  // ── helpers ──────────────────────────────────────────────────────────
+  function todayISO() { return iso(new Date()); }
+  function iso(d) {
+    const z = n => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+  }
+  function parseISO(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+  function addDays(s, n) { const d = parseISO(s); d.setDate(d.getDate() + n); return iso(d); }
+  function dm(s) { const d = parseISO(s); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`; }
+  function dayName(s) { return DAYS[parseISO(s).getDay()]; }
+
+  /** h("div.cls", {attrs}, ...children) */
+  function h(tag, attrs, ...kids) {
+    const [name, ...cls] = tag.split(".");
+    const el = document.createElement(name || "div");
+    if (cls.length) el.className = cls.join(" ");
+    if (attrs) for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "on") for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+      else if (k === "class") el.className += " " + v;
+      else if (k === "value") el.value = v;
+      else if (k === "checked" || k === "disabled" || k === "selected") el[k] = !!v;
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  }
+
+  // ── icons (drawn, not emoji) ────────────────────────────────────────
+  const ICONS = {
+    cal: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/>',
+    sheet: '<rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M4 9h16M4 14h16M10 3.5v17"/>',
+    close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.4-4.4"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
+    moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+    auto: '<rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    prev: '<path d="M9 5l7 7-7 7"/>',
+    next: '<path d="M15 5l-7 7 7 7"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    chat: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
+    pencil: '<path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z"/><path d="m14.5 6.5 3 3"/>',
+    trash: '<path d="M5 7h14M10 7V4.5h4V7M7 7l1 12h8l1-12M10.5 11v5M13.5 11v5"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
+    more: '<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>',
+    note: '<path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M14.5 3.5V7.5H18.5M9 12h6.5M9 15.5h6.5"/>',
+  };
+  function icon(name) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    el.setAttribute("viewBox", "0 0 24 24"); el.setAttribute("aria-hidden", "true");
+    el.innerHTML = ICONS[name];
+    return el;
+  }
+
+  // ── subject inks: every subject keeps its own muted color ───────────
+  const INKS = ["#2f5d8a", "#8a5a2b", "#4c7a46", "#9b3d55", "#6a5596", "#2c7d76", "#a8741f", "#56606b", "#7b4a7a", "#3d6f9e"];
+  function inkOf(subject) {
+    let h = 0;
+    for (const ch of subject || "") h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return INKS[h % INKS.length];
+  }
+
+  // ── motion (apple-design) ────────────────────────────────────────────
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  /** A spring that starts from the current value and velocity, so it can be
+      grabbed and re-targeted at any moment. response = seconds, damping 1 =
+      no overshoot. Velocity in px/s. */
+  function spring(from, to, { response = 0.35, damping = 1, velocity = 0 } = {}, onUpdate, onDone) {
+    const k = Math.pow(2 * Math.PI / response, 2), c = 4 * Math.PI * damping / response;
+    let x = from, v = velocity, last = performance.now(), raf = 0, stopped = false;
+    let frames = 0;
+    const step = now => {
+      if (stopped) return;
+      frames++;
+      // Dropped frames (a background tab) jump ahead; small sub-steps keep it stable.
+      const dt = Math.min(0.5, (now - last) / 1000); last = now;
+      const n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n;  // ≤ 4 ms per step
+      for (let i = 0; i < n; i++) { const a = -k * (x - to) - c * v; v += a * h; x += v * h; }
+      if (Math.abs(v) < 4 && Math.abs(x - to) < 0.4) {
+        stopped = true; clearInterval(watchdog); onUpdate(to); if (onDone) onDone(); return;
+      }
+      onUpdate(x);
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    // No frames at all (hidden tab, app in background): settle at once.
+    let ticks = -1;
+    const watchdog = setInterval(() => {
+      if (stopped) { clearInterval(watchdog); return; }
+      if (ticks === frames) { stopped = true; cancelAnimationFrame(raf); clearInterval(watchdog); onUpdate(to); if (onDone) onDone(); }
+      ticks = frames;
+    }, 150);
+    return { stop() { stopped = true; cancelAnimationFrame(raf); clearInterval(watchdog); }, get velocity() { return v; } };
+  }
+  /** Where a flick would come to rest (Apple's projection, d ≈ 0.998). */
+  const project = (v, d = 0.998) => (v / 1000) * d / (1 - d);
+  /** Soft resistance past an edge. */
+  const rubberband = (over, dim, c = 0.55) => (over * dim * c) / (dim + c * Math.abs(over));
+  /** A short haptic tick in Telegram, only on meaningful moments. */
+  function haptic(kind) {
+    try {
+      if (!tg || !tg.HapticFeedback) return;
+      if (kind === "success" || kind === "error" || kind === "warning") tg.HapticFeedback.notificationOccurred(kind);
+      else tg.HapticFeedback.impactOccurred(kind || "light");
+    } catch (e) { /* older Telegram */ }
+  }
+  // iOS Safari shows :active only when a touch listener exists.
+  document.addEventListener("touchstart", () => {}, { passive: true });
+  // Translucent header: the edge appears only once content scrolls under it.
+  window.addEventListener("scroll", () => { const t = $(".top"); if (t) t.classList.toggle("scrolled", window.scrollY > 2); }, { passive: true });
+
+  const absCache = new Map();          // "from|to" -> { t, days }: the absences just read (30 seconds)
+  // ── principal mode: read-only data from the bot's line, with the principal's own entry card ──
+  window.NO_COVER_RANK = true;      // no ranking of substitutes for the principal
+  const PR = { pt: "" };
+  const prCfg = () => window.PORTAL_CONFIG || {};
+  async function prCard() {
+    const tok = sessionStorage.getItem("tp_token");
+    if (!tok) throw new Error("צריך להתחבר מחדש בדף");
+    const r = await fetch(prCfg().scriptUrl, { method: "POST", body: JSON.stringify({ action: "principalCard", token: tok }) });
+    const q = await r.json();
+    if (!q.ok) throw new Error(q.message || "אין הרשאה");
+    PR.pt = q.pt;
+  }
+  async function prCall(op, p = {}, again = true) {
+    const base = prCfg().botUrl;
+    if (!base) throw new Error("הבוט לא מחובר");
+    if (!PR.pt) await prCard();
+    let res;
+    try { res = await fetch(base + "/office", { method: "POST", body: JSON.stringify({ pt: PR.pt, op, ...p }) }); }
+    catch (e) { throw new Error("הנתונים לא זמינים כרגע. נסה שוב בעוד רגע"); }
+    if (res.status === 401 && again) { PR.pt = ""; return prCall(op, p, false); }
+    const q = await res.json().catch(() => ({}));
+    if (!res.ok || !q.ok) throw new Error(/[א-ת]/.test(q.error || "") ? q.error : "הנתונים לא זמינים כרגע. נסה שוב בעוד רגע");
+    return q;
+  }
+  async function api(path, opts = {}) {
+    const u = new URL(path, location.href), q = u.searchParams, post = (opts.method || "GET") !== "GET";
+    if (u.pathname === "/api/auth") return { ok: true };
+    if (u.pathname === "/api/dashboard") return prCall("dashboard", { from: q.get("from"), to: q.get("to") });
+    if (u.pathname === "/api/summary/options") return prCall("sumOptions");
+    if (u.pathname === "/api/summary" && post) return prCall("sum", { objects: opts.body.objects, division: opts.body.division, dates: opts.body.dates, what: opts.body.what });
+    if (u.pathname === "/api/calendar") return prCall("calendar");
+    throw new Error("זה לא זמין כאן");
+  }
+  async function apiUpload() { throw new Error("זה לא זמין כאן"); }
+  let toastTimer;
+  function toast(msg, bad = false) {
+    haptic(bad ? "error" : (msg.startsWith("✓") ? "success" : null));
+    const t = $("#toast");
+    t.textContent = msg;
+    t.className = "toast" + (bad ? " bad" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.add("hidden"), bad ? 6000 : 3200);
+  }
+  /** Put children in an element; empty ones (null / false) are skipped, never shown as "null". */
+  function put(el, ...kids) { el.replaceChildren(...kids.flat().filter(k => k !== null && k !== undefined && k !== false)); return el; }
+
+  // ── the look: light or dark. The first visit follows the phone; the button switches between the two ──
+  const THEME_LABEL = { light: "מצב בהיר (לחיצה: כהה)", dark: "מצב כהה (לחיצה: בהיר)" };
+  const THEME_PATH = { light: '<circle class="f" cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>', dark: '<path class="f" d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/><path d="M17 3.4v2.8M15.6 4.8h2.8"/>' };
+  const sysDark = () => !!(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+  function themeMode() { try { const t = localStorage.getItem("diaryTheme"); return t === "light" || t === "dark" ? t : "auto"; } catch (e) { return "auto"; } }
+  const shownTheme = mode => mode === "light" || mode === "dark" ? mode : ((tg && tg.colorScheme ? tg.colorScheme === "dark" : sysDark()) ? "dark" : "light");
+  function themeIcon(btn, shown) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.innerHTML = THEME_PATH[shown];
+    btn.replaceChildren(svg); btn.setAttribute("aria-label", THEME_LABEL[shown]); btn.title = THEME_LABEL[shown];
+  }
+  function applyTheme(mode) {
+    const root = document.documentElement;
+    if (mode === "light" || mode === "dark") root.dataset.theme = mode;
+    else if (tg && tg.colorScheme) root.dataset.theme = tg.colorScheme === "dark" ? "dark" : "light";
+    else delete root.dataset.theme;
+    const btn = $("#themeBtn");
+    if (btn) themeIcon(btn, shownTheme(mode));
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", getComputedStyle(document.body).backgroundColor);
+  }
+  // sound of new alerts while the page is open (on / off, remembered on this device)
+  (function () {
+    const b = $("#soundBtn"); if (!b || !window.DutyUI) return;
+    const paint = () => { const on = DutyUI.sound.isOn(); b.textContent = on ? "🔊" : "🔇"; const t = on ? "צליל התראות: פועל (לחיצה לכיבוי)" : "צליל התראות: כבוי (לחיצה להפעלה)"; b.title = t; b.setAttribute("aria-label", t); };
+    b.addEventListener("click", () => { DutyUI.sound.set(!DutyUI.sound.isOn()); paint(); DutyUI.sound.unlock(); DutyUI.sound.chime(); });
+    paint();
+  })();
+  $("#themeBtn").addEventListener("click", () => {
+    const next = shownTheme(themeMode()) === "dark" ? "light" : "dark";
+    try { localStorage.setItem("diaryTheme", next); } catch (e) { /* private mode */ }
+    applyTheme(next);
+  });
+  if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(themeMode()));
+  window.addEventListener("storage", e => { if (e.key === "diaryTheme") applyTheme(themeMode()); });                     // changed in another tab or the page around
+  window.addEventListener("message", e => { if (e.origin === location.origin && e.data && e.data.theme) applyTheme(e.data.theme); });
+  function loading(text = "טוען…") { return h("div.loading", null, h("div.spinner"), text); }
+
+  // ── calendar picker ─────────────────────────────────────────────────
+  const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
+  const heb = (() => { try { return new Intl.DateTimeFormat("he-u-ca-hebrew", { day: "numeric", month: "long", year: "numeric" }); } catch (e) { return null; } })();
+  const hebMonth = (() => { try { return new Intl.DateTimeFormat("he-u-ca-hebrew", { month: "long", year: "numeric" }); } catch (e) { return null; } })();
+  const hebDay = (() => { try { return new Intl.DateTimeFormat("he-u-ca-hebrew", { day: "numeric" }); } catch (e) { return null; } })();
+  /** Hebrew numerals: 24 -> כ״ד, 5787 -> תשפ״ז. */
+  function gematria(n) {
+    if (n >= 1000) n %= 1000;
+    const H = [[400, "ת"], [300, "ש"], [200, "ר"], [100, "ק"], [90, "צ"], [80, "פ"], [70, "ע"], [60, "ס"], [50, "נ"],
+      [40, "מ"], [30, "ל"], [20, "כ"], [10, "י"], [9, "ט"], [8, "ח"], [7, "ז"], [6, "ו"], [5, "ה"], [4, "ד"], [3, "ג"], [2, "ב"], [1, "א"]];
+    let out = "";
+    for (const [v, c] of H) while (n >= v) { out += c; n -= v; }
+    out = out.replace("יה", "טו").replace("יו", "טז");
+    return out.length > 1 ? out.slice(0, -1) + "״" + out.slice(-1) : out + "׳";
+  }
+  // ── the school's own calendar (school-calendar.json): short days, days off, parents' evenings ──
+  // Smart School does not know them; the diary shows them as notes. פארית reads /static/…, the teachers' copy ../…
+  const SCHOOL_CAL = { days: {}, ranges: [] };
+  // The bot holds the live calendar (edited in the management screen); the file next to the page is only a fallback.
+  const calApi = () => ({ admin: () => api("/api/admin"), save: (op, p) => api("/api/admin", { method: "POST", body: { op, ...p } }) });
+  const showCalAdmin = () => { const b = $("#calAdminBtn"), t = $("#ttAdminTab"); if (b) b.classList.toggle("hidden", !SCHOOL_CAL.canEdit); if (t) t.classList.toggle("hidden", !SCHOOL_CAL.canEdit); };
+  async function loadSchoolCal() {
+    try { const r = await api("/api/calendar"); if (r && r.days) { SCHOOL_CAL.days = r.days; SCHOOL_CAL.ranges = r.ranges || []; SCHOOL_CAL.canEdit = !!r.canEdit; showCalAdmin(); if (state && state.week) renderWeek(); return; } } catch (e) { /* use the file */ }
+    for (const u of ["/static/school-calendar.json", "../school-calendar.json"]) {
+      try { const r = await fetch(u, { cache: "no-cache" }); if (!r.ok) continue; Object.assign(SCHOOL_CAL, await r.json()); if (state && state.week) renderWeek(); return; } catch (e) { /* try the next */ }
+    }
+  }
+  const calOf = iso => { const c = SCHOOL_CAL.days[iso] || (SCHOOL_CAL.ranges || []).find(r => r.from <= iso && iso <= r.to && !r.cancelled) || null; return c && !c.cancelled ? c : null; };
+  const calLine = c => c.kind === "short" ? `יום מקוצר · סיום ${c.end} · ${c.title}` : c.kind === "off" ? `חופש · ${c.title}` : c.title;
+  /** A day chip: "שלישי כ״א" with the civil date small beside it. */
+  const dayChipLabel = iso => { const x = hebParts(parseISO(iso)); return x ? [`${dayName(iso)} ${x.day} `, h("small.dc-civil", null, dm(iso))] : [`${dayName(iso)} ${dm(iso)}`]; };
+  const hebParts = d => {
+    try {
+      const p = new Intl.DateTimeFormat("he-u-ca-hebrew-nu-latn", { day: "numeric", month: "long", year: "numeric" }).formatToParts(d);
+      const get = t => (p.find(x => x.type === t) || {}).value;
+      return { day: gematria(+get("day")), month: get("month"), year: gematria(+get("year")) };
+    } catch (e) { return null; }
+  };
+  let openPop = null;
+  function closePop() { if (openPop) { openPop.remove(); openPop = null; } }
+  document.addEventListener("mousedown", e => { if (openPop && !openPop.contains(e.target) && !e.target.closest(".dp-btn")) closePop(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closePop(); });
+
+  /** A button showing a date; a click opens a month calendar. */
+  function datePicker({ value, onPick, allowSat = false, label = "" }) {
+    let cur = value;
+    const text = h("span");
+    const btn = h("button.dp-btn", { type: "button", "aria-haspopup": "dialog" }, icon("cal"), text);
+    if (label) btn.classList.add("has-label");
+    const paint = () => {
+      const x = hebParts(parseISO(cur));
+      // the Hebrew date leads. A "from / to" button is narrow: the Hebrew day and month on the first line, the weekday and civil date small under it
+      text.replaceChildren(...[label ? h("span.dpb-l", null, label + " ") : null,
+        h("span.dpb-h", null, x ? `${label ? "" : dayName(cur) + " "}${x.day} ${x.month}` : `${dayName(cur)} ${dm(cur)}`),
+        x ? h("small.dpb-c", null, label ? ` ${dayName(cur)} · ${dm(cur)}` : ` · ${dm(cur)}`) : null].filter(Boolean));
+    };
+    paint();
+    btn.addEventListener("click", () => {
+      if (openPop && openPop.owner === btn) { closePop(); return; }
+      closePop();
+      let view = parseISO(cur); view.setDate(1);
+      const pop = h("div.dp-pop", { role: "dialog", "aria-label": "בחירת תאריך" });
+      pop.owner = btn;
+      const draw = () => {
+        const y = view.getFullYear(), m = view.getMonth();
+        const first = new Date(y, m, 1), days = new Date(y, m + 1, 0).getDate();
+        const cells = [];
+        for (let i = 0; i < first.getDay(); i++) cells.push(h("span.dp-blank"));
+        for (let dd = 1; dd <= days; dd++) {
+          const d = new Date(y, m, dd), id = iso(d), sat = d.getDay() === 6;
+          cells.push(h("button.dp-day", {
+            type: "button", disabled: sat && !allowSat,
+            class: (id === cur ? "sel" : "") + (id === todayISO() ? " today" : "") + (sat ? " sat" : ""),
+            title: (() => { const x = hebParts(d); return x ? `${x.day} ${x.month} ${x.year}` : ""; })(),
+            on: { click: () => { cur = id; paint(); closePop(); onPick(id); } },
+          }, ...(() => { const x = hebParts(d); return x ? [h("b", null, x.day), h("small", null, dd)] : [h("b", null, dd)]; })()));   // the Hebrew day leads
+        }
+        pop.replaceChildren(
+          h("div.dp-head", null,
+            h("button.dp-nav", { type: "button", "aria-label": "חודש קודם", on: { click: () => { view.setMonth(view.getMonth() - 1); draw(); } } }, "→"),
+            (() => {   // the Hebrew months lead; the civil month small below
+              const a = hebParts(new Date(y, m, 1)), b = hebParts(new Date(y, m, days));
+              if (!a) return h("div.dp-title", null, `${MONTHS[m]} ${y}`);
+              return h("div.dp-title", null, a.month === b.month ? `${a.month} ${a.year}` : `${a.month}–${b.month} ${b.year}`, h("small", null, `${MONTHS[m]} ${y}`));
+            })(),
+            h("button.dp-nav", { type: "button", "aria-label": "חודש הבא", on: { click: () => { view.setMonth(view.getMonth() + 1); draw(); } } }, "←")),
+          h("div.dp-week", null, ["א", "ב", "ג", "ד", "ה", "ו", "ש"].map(x => h("span", null, x))),
+          h("div.dp-grid", null, cells),
+          h("div.dp-foot", null, h("button.btn.ghost", { type: "button", on: { click: () => {
+            const t = todayISO(); cur = t; paint(); closePop(); onPick(t);
+          } } }, "היום")));
+      };
+      draw();
+      document.body.append(pop);
+      const r = btn.getBoundingClientRect(), w = Math.min(300, window.innerWidth - 16);
+      pop.style.width = w + "px";
+      const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+      pop.style.left = left + "px";
+      pop.style.setProperty("--origin", `${Math.max(0, Math.min(w, r.left + r.width / 2 - left))}px top`);
+      pop.style.top = Math.min(r.bottom + 6, window.innerHeight - 380) + "px";
+      openPop = pop;
+    });
+    btn.setValue = v => { cur = v; paint(); };
+    btn.getValue = () => cur;
+    return btn;
+  }
+
+  // ── login ────────────────────────────────────────────────────────────
+  function showLogin() {
+    $("#app").classList.add("hidden");
+    $("#login").classList.remove("hidden");
+    $("#password").focus();
+  }
+  $("#loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#loginError").textContent = "";
+    try {
+      await api("/api/login", { method: "POST", body: { password: $("#password").value } });
+      $("#login").classList.add("hidden");
+      start();
+    } catch (err) { $("#loginError").textContent = err.message; }
+  });
+
+  // ── tabs ─────────────────────────────────────────────────────────────
+  document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showView(b.dataset.view)));
+
+  // ── summary (ריכוז): events per student, class, subject; from report 161, read only ──
+  const sm = { form: null, picked: new Set(), div: "", from: "", to: "", custom: false, data: null, notes: null,
+    off: new Set(), f: { c: "", m: "", u: "" }, onlyUnj: false, onlyFlag: false, pct: 10, open: null };
+  try { const p = Number(localStorage.getItem("sumPct")); if (p >= 1 && p <= 100) sm.pct = p; } catch (e) { /* no storage */ }
+  // Liquid Glass palette: blues and violets for the ordinary, orange/rose only for what needs attention
+  const T_COLOR = { "חיסור": "#ef3d4f", "איחור": "#ff8a1c", "הפרעה": "#8b7cf6", "חיזוק חיובי": "#14b8a6", "אחר": "#94a3b8",
+    "אי הבאת ציוד": "#f5b10b", "אי הכנת ש.ב": "#3b82f6", "יציאה לפעילות בית-ספרית": "#22b8ee" };
+  const T_FALLBACK = ["#f0609e", "#4f46e5", "#0ea5e9", "#a78bfa"];
+  const T_GOOD = new Set(["חיזוק חיובי", "יציאה לפעילות בית-ספרית"]);   // events that are not a problem
+  const tColor = t => T_COLOR[t] || T_FALLBACK[[...t].reduce((a, c) => a + c.charCodeAt(0), 0) % T_FALLBACK.length];
+  const SVGNS = "http://www.w3.org/2000/svg";
+  function sv(tag, attrs, ...kids) {
+    const el = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+    for (const k of kids.flat()) if (k) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+    return el;
+  }
+  const dmy = s => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
+  const fromDmy = s => `${s.slice(6)}-${s.slice(3, 5)}-${s.slice(0, 2)}`;
+
+  function showView(v) {
+    document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.dataset.view === v));
+    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
+    if (v === "fills") loadFills();
+    if (v === "absences") loadAbsences();
+    if (v === "tt") loadTT();
+    if (v === "sum") loadSummary();
+    if (v === "dash") loadDash();
+    if (v === "duty") loadDuty();
+  }
+
+  /** "מי תורן חצר": the whole table, by day, by hour or by week. */
+  async function loadDuty() {
+    const out = $("#dutyOut");
+    out.replaceChildren(loading("טוען את לוח התורנות…"));
+    try { const r = await api("/api/duty"); $("#view-duty h1").textContent = r.mine ? "התורנויות שלי בחצר" : "מי תורן חצר"; if (r.mine) DutyUI.mine(out, r); else DutyUI.view(out, r, { admin: () => api("/api/admin"), save: (op, p) => api("/api/admin", { method: "POST", body: { op, ...p } }) }); }
+    catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
+  }
+
+  async function loadSummary() {
+    const bar = $("#sumBar"), out = $("#sumOut");
+    if (!sm.form) {
+      out.replaceChildren(loading("טוען את הכיתות שלך…"));
+      try { sm.form = await api("/api/summary/options"); }
+      catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); return; }
+      const t = todayISO(), ds = sm.form.divisions;
+      const span = d => parseISO(fromDmy(d.to)) - parseISO(fromDmy(d.from));
+      const cur = ds.filter(d => fromDmy(d.from) <= t && t <= fromDmy(d.to)).sort((x, y) => span(x) - span(y))[0] || ds[0];
+      sm.div = cur.id; sm.from = fromDmy(cur.from); sm.to = fromDmy(cur.to);
+      if (sm.form.objects.length <= 6) sm.form.objects.forEach(o => sm.picked.add(o.id));
+    }
+    paintSumBar();
+    if (sm.data) paintSum();
+    else if (sm.picked.size) smRefresh(true);
+    else out.replaceChildren(h("div.empty-state", null, "בחרו כיתות או קבוצות כדי לראות תמונת מצב"));
+  }
+  let smSeq = 0, smTimer = 0;
+  /** The selection or the period changed: read again (soon), and keep what is on screen until the new numbers arrive. */
+  function smRefresh(now) {
+    clearTimeout(smTimer);
+    if (!sm.picked.size) { smSeq++; sm.data = null; sm.busy = ""; $("#sumOut").classList.remove("smx-busy"); paintStatus();
+      $("#sumOut").replaceChildren(h("div.empty-state", null, "בחרו כיתות או קבוצות כדי לראות תמונת מצב")); return; }
+    sm.busy = "מעדכן…"; paintStatus();
+    if (sm.data) $("#sumOut").classList.add("smx-busy");
+    smTimer = setTimeout(fetchSummary, now ? 0 : 900);
+  }
+  function paintStatus() { const el = $("#sumStatus"); if (el) { el.textContent = sm.busy || ""; el.hidden = !sm.busy; } }
+
+  function paintSumBar() {
+    const bar = $("#sumBar"), f = sm.form;
+    const picked = f.objects.filter(o => sm.picked.has(o.id));
+    const pick = h("button.btn.ghost", { type: "button", on: { click: openPicker } }, icon("plus"), picked.length ? "שינוי בחירה" : "בחירת כיתות וקבוצות");
+    const sel = h("div.smx-sel-chips", null, picked.slice(0, 6).map(o => { const i = objInfo(o);
+      return h("span.smx-pc", { title: o.label }, h("span", null, o.group ? `${i.subject}${i.cls ? " · " + i.cls : ""}${i.teacher ? " · " + i.teacher : ""}` : o.label),
+        h("button", { type: "button", "aria-label": `הסרת ${o.label}`, on: { click: () => { sm.picked.delete(o.id); paintSumBar(); smRefresh(); } } }, icon("close"))); }),
+      picked.length > 6 ? h("span.smx-pc.more", null, `+${picked.length - 6}`) : null,
+      picked.length > 1 ? h("button.smx-clear", { type: "button", on: { click: () => { sm.picked.clear(); paintSumBar(); smRefresh(true); } } }, "ניקוי") : null);
+    const chips = f.divisions.map(d => h("button.chip", { type: "button", class: !sm.custom && sm.div === d.id ? "on" : "", on: { click: () => {
+      sm.custom = false; sm.div = d.id; sm.from = fromDmy(d.from); sm.to = fromDmy(d.to); paintSumBar(); smRefresh(); } } }, d.label));
+    chips.push(h("button.chip", { type: "button", class: sm.custom ? "on" : "", on: { click: () => { sm.custom = true; paintSumBar(); smRefresh(); } } }, "תאריכים"));
+    const dates = sm.custom ? h("div.fills-dates", null,
+      datePicker({ value: sm.from, allowSat: true, label: "מתאריך", onPick: d => { sm.from = d; if (sm.to < d) sm.to = d; paintSumBar(); smRefresh(); } }),
+      datePicker({ value: sm.to, allowSat: true, label: "עד", onPick: d => { sm.to = d; if (sm.from > d) sm.from = d; paintSumBar(); smRefresh(); } })) : null;
+    const go = h("span.smx-status", { id: "sumStatus", role: "status", hidden: !sm.busy }, sm.busy);
+    bar.replaceChildren(...[h("div.smx-pick", null, pick, go), picked.length ? sel : null, h("div.chips", null, chips), dates].filter(Boolean));
+  }
+
+  // Smart School names: a class ("ח' 1"), or a group: "teacher, subject, class", or "subject, class" when it has no teacher
+  const CLS_RE = /^(?:[א-ת]'\s*\d+\s*)+$/;
+  function objInfo(o) {
+    if (o.info) return o.info;
+    const parts = o.label.split(",").map(x => x.trim()).filter(Boolean);
+    let info;
+    if (!o.group) info = { title: o.label, sub: "כיתה", teacher: "", subject: "", cls: o.label };
+    else if (parts.length >= 3) info = { title: parts.slice(1, -1).join(", "), teacher: parts[0], subject: parts.slice(1, -1).join(", "), cls: parts[parts.length - 1] };
+    else if (parts.length === 2 && CLS_RE.test(parts[1])) info = { title: parts[0], teacher: "", subject: parts[0], cls: parts[1] };
+    else if (parts.length === 2) info = { title: parts[1], teacher: parts[0], subject: parts[1], cls: "" };
+    else info = { title: o.label, teacher: "", subject: "", cls: "" };
+    if (o.group) info.sub = `${info.teacher || "ללא מורה"}${info.cls ? " · " + info.cls : ""}`;
+    info.grades = [...new Set((info.cls.match(/[א-ת]'/g) || []))];
+    return (o.info = info);
+  }
+  const MAX_PICK = 24;
+
+  function openPicker() {
+    const f = sm.form, all = f.objects;
+    const flt = { q: "", kind: "", teacher: "", subject: "", grade: "" };
+    const uniq = k => [...new Set(all.flatMap(o => [].concat(objInfo(o)[k])).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
+    const opts = { teacher: uniq("teacher"), subject: uniq("subject"), grade: uniq("grades") };
+    const veil = h("div.smx-veil", { role: "dialog", "aria-modal": "true", "aria-label": "בחירת כיתות וקבוצות" });
+    const before = [...sm.picked].sort().join();
+    const close = () => { document.removeEventListener("keydown", onKey); veil.remove(); paintSumBar(); if ([...sm.picked].sort().join() !== before) smRefresh(true); };
+    const onKey = e => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    veil.addEventListener("mousedown", e => { if (e.target === veil) close(); });
+
+    const q = h("input", { type: "search", placeholder: "חיפוש לפי כיתה, מקצוע או מורה", "aria-label": "חיפוש", autocomplete: "off",
+      on: { input: e => { flt.q = e.target.value.trim(); draw(); } } });
+    const search = h("label.smx-search", null, icon("search"), q);
+    const seg = h("div.seg.smx-seg", { role: "tablist" }, [["", "הכול"], ["c", "כיתות"], ["g", "קבוצות"]].map(([k, t]) =>
+      h("button", { type: "button", role: "tab", "data-k": k, on: { click: () => { flt.kind = k; draw(); } } }, t)));
+    const sel = (key, label) => opts[key].length > 1 ? h("select.smx-sel", { "aria-label": label, on: { change: e => { flt[key] = e.target.value; e.target.classList.toggle("set", !!e.target.value); draw(); } } },
+      h("option", { value: "" }, label), opts[key].map(v => h("option", { value: v }, v))) : null;
+    const selects = ["grade", "teacher", "subject"].map(k => sel(k, { grade: "כל השכבות", teacher: "כל המורים", subject: "כל המקצועות" }[k])).filter(Boolean);
+    const resetF = h("button.smx-clear", { type: "button", on: { click: () => { Object.assign(flt, { q: "", kind: "", teacher: "", subject: "", grade: "" }); q.value = ""; veil.querySelectorAll(".smx-sel").forEach(x => { x.value = ""; x.classList.remove("set"); }); draw(); } } }, "ניקוי סינון");
+    const list = h("div.smx-list"), count = h("b"), allBtn = h("button.btn.ghost", { type: "button" }), clr = h("button.btn.ghost", { type: "button", on: { click: () => { sm.picked.clear(); draw(); } } }, "ניקוי בחירה");
+
+    const shown = () => all.filter(o => {
+      const i = objInfo(o);
+      if (flt.kind === "c" && o.group) return false;
+      if (flt.kind === "g" && !o.group) return false;
+      if (flt.teacher && i.teacher !== flt.teacher) return false;
+      if (flt.subject && i.subject !== flt.subject) return false;
+      if (flt.grade && !i.grades.includes(flt.grade)) return false;
+      return !flt.q || o.label.includes(flt.q);
+    });
+    function toggle(o, on) {
+      if (on) { if (sm.picked.size >= MAX_PICK && !sm.picked.has(o.id)) { toast(`אפשר לבחור עד ${MAX_PICK}`, true); return false; } sm.picked.add(o.id); }
+      else sm.picked.delete(o.id);
+      return true;
+    }
+    function draw() {
+      seg.querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.k === flt.kind); b.setAttribute("aria-selected", b.dataset.k === flt.kind); });
+      const rows = shown();
+      const card = o => {
+        const i = objInfo(o), on = sm.picked.has(o.id);
+        const cb = h("input", { type: "checkbox", checked: on, "aria-label": o.label });
+        const el = h("label.smx-card", { class: on ? "on" : "" }, cb,
+          h("span.smx-tx", null, h("b", null, i.title), h("small", null, i.sub)));
+        cb.addEventListener("change", () => { if (!toggle(o, cb.checked)) cb.checked = false; el.classList.toggle("on", cb.checked); status(); });
+        return el;
+      };
+      const part = (title, arr) => arr.length ? [h("div.smx-h", null, h("span", null, title), h("em", null, arr.length)), h("div.smx-grid", null, arr.map(card))] : [];
+      put(list, part("כיתות", rows.filter(o => !o.group)), part("קבוצות לימוד", rows.filter(o => o.group)),
+        rows.length ? null : h("div.smx-none", null, "לא נמצאה כיתה או קבוצה שמתאימות לסינון"));
+      status();
+    }
+    function status() {
+      const rows = shown(), every = rows.length && rows.every(o => sm.picked.has(o.id));
+      count.textContent = sm.picked.size;
+      allBtn.textContent = every ? "ביטול סימון המוצגים" : `סימון כל המוצגים (${rows.length})`;
+      allBtn.disabled = !rows.length;
+      resetF.hidden = !(flt.q || flt.kind || flt.teacher || flt.subject || flt.grade);
+      clr.disabled = !sm.picked.size;
+    }
+    allBtn.onclick = () => {
+      const rows = shown(), every = rows.every(o => sm.picked.has(o.id));
+      for (const o of rows) { if (!toggle(o, !every)) break; }
+      draw();
+    };
+    const done = h("button.btn.primary", { type: "button", on: { click: close } }, "סיום");
+    veil.append(h("div.smx-box", null,
+      h("div.smx-top", null, h("div", null, h("h2", null, "בחירת כיתות וקבוצות"), h("p", null, "אפשר לסנן ולסמן כמה שרוצים. כיתה והקבוצות שלה לא נספרות פעמיים.")),
+        h("button.icon-btn", { type: "button", "aria-label": "סגירה", on: { click: close } }, icon("close"))),
+      h("div.smx-tools", null, search, h("div.smx-filters", null, seg, selects), h("div.smx-quick", null, allBtn, resetF)),
+      list,
+      h("div.smx-foot", null, h("span", null, "נבחרו ", count, ` מתוך ${MAX_PICK} לכל היותר`), h("div.smx-acts", null, clr, done))));
+    document.body.append(veil);
+    draw();
+    if (window.matchMedia("(hover: hover)").matches) q.focus();
+  }
+
+  async function fetchSummary() {
+    const my = ++smSeq, out = $("#sumOut"), ids = [...sm.picked], dates = sm.custom ? [dmy(sm.from), dmy(sm.to)] : null;
+    const all = { students: [], events: [] }, seen = new Set(), seenS = new Set();
+    const picked = sm.form.objects.filter(o => sm.picked.has(o.id));
+    if (!sm.data) out.replaceChildren(loading("קורא מסמארט סקול…"));
+    sm.busy = "מעדכן…"; paintStatus();
+    try {
+      for (let i = 0; i < ids.length; i += 4) {
+        if (ids.length > 4) { sm.busy = `מעדכן… (${Math.min(i + 4, ids.length)} מתוך ${ids.length})`; paintStatus(); }
+        const r = await api("/api/summary", { method: "POST", body: { objects: ids.slice(i, i + 4), division: sm.div, dates } });
+        if (my !== smSeq) return;                       // the selection changed meanwhile
+        for (const s of r.students) { const k = s.s + "|" + s.c; if (!seenS.has(k)) { seenS.add(k); all.students.push(s); } }
+        for (const e of r.events) { const k = [e.s, e.c, e.t, e.d, e.h].join("|"); if (!seen.has(k)) { seen.add(k); all.events.push(e); } }
+      }
+    } catch (err) {
+      if (my !== smSeq) return;
+      sm.busy = ""; paintStatus(); out.classList.remove("smx-busy"); sm.data = null;
+      out.replaceChildren(h("div.empty-state", null, err.message)); return;
+    }
+    const div = sm.form.divisions.find(d => d.id === sm.div);
+    sm.scope = { names: picked.map(o => { const i = objInfo(o); return o.group ? `${i.subject}${i.cls ? " " + i.cls : ""}` : o.label; }),
+      period: sm.custom ? "תאריכים" : (div ? div.label : ""), from: sm.from, to: sm.to };
+    sm.data = all; sm.notes = null; sm.open = null; sm.f = { c: "", m: "", u: "" }; sm.busy = ""; paintStatus();
+    out.classList.remove("smx-busy");
+    paintSum();
+    api("/api/summary", { method: "POST", body: { what: "notes", objects: ids.slice(0, 12) } })
+      .then(r => { if (my === smSeq) { sm.notes = r.notes; paintSum(); } }).catch(() => {});
+  }
+
+  function weekKey(iso_) { return addDays(iso_, -parseISO(iso_).getDay()); }
+  function bars(rows, total) {
+    return h("div.sm-bars", null, rows.map(([label, n]) => h("div.sm-bar", null,
+      h("span.sb-l", null, label),
+      h("span.sb-t", null, h("i", { style: `width:${total ? Math.max(2, n / total * 100) : 0}%` })),
+      h("b", null, n))));
+  }
+
+  function paintSum() {
+    const out = $("#sumOut"), D = sm.data;
+    if (!D) return;
+    const F = sm.f, partial = !!(F.m || F.u);
+    const base = D.events.filter(e => (!F.c || e.c === F.c) && (!F.m || e.m === F.m) && (!F.u || e.u === F.u));
+    const types = [...new Set(base.map(e => e.t))].sort((a, b) => base.filter(e => e.t === b).length - base.filter(e => e.t === a).length);
+    const on = types.filter(t => !sm.off.has(t));
+    const ev = base.filter(e => on.includes(e.t) && (!sm.onlyUnj || !e.j));
+    if (!D.events.length && !D.students.length) { out.replaceChildren(h("div.empty-state", null, "אין נתונים בבחירה הזו")); return; }
+    const typeChips = h("div.chips.sm-types", null, types.map(t => h("button.chip", { type: "button", class: sm.off.has(t) ? "" : "on", style: sm.off.has(t) ? "" : `background:${tColor(t)};border-color:${tColor(t)}`,
+      on: { click: () => { sm.off.has(t) ? sm.off.delete(t) : sm.off.add(t); paintSum(); } } }, `${t} ${base.filter(e => e.t === t).length}`)),
+      h("button.chip", { type: "button", class: sm.onlyUnj ? "on" : "", on: { click: () => { sm.onlyUnj = !sm.onlyUnj; paintSum(); } } }, "ללא מוצדקים"));
+
+    const dist = (get) => [...new Set(get.filter(Boolean))].sort((x, y) => x.localeCompare(y, "he"));
+    const fsel = (key, label, vals) => vals.length > 1 ? h("select.smx-sel", { "aria-label": label, class: F[key] ? "set" : "", on: { change: e => { F[key] = e.target.value; sm.open = null; paintSum(); } } },
+      h("option", { value: "" }, label), vals.map(v => h("option", { value: v, selected: F[key] === v }, v))) : null;
+    const fRow = [fsel("c", "כל הכיתות", dist([...D.students.map(s => s.c), ...D.events.map(e => e.c)])), fsel("m", "כל המקצועות", dist(D.events.map(e => e.m))),
+      fsel("u", "כל המורים", dist(D.events.map(e => e.u)))].filter(Boolean);
+    const filters = fRow.length ? h("div.smx-fbar", null, h("span.muted", null, "סינון התוצאות:"), fRow,
+      (F.c || F.m || F.u) ? h("button.smx-clear", { type: "button", on: { click: () => { sm.f = { c: "", m: "", u: "" }; sm.open = null; paintSum(); } } }, "ניקוי סינון") : null) : null;
+
+    // numbers
+    const by = new Map();
+    for (const t of on) by.set(t, ev.filter(e => e.t === t).length);
+    const stud = new Set(ev.filter(e => !T_GOOD.has(e.t)).map(e => e.s + "|" + e.c));
+    const stats = h("div.sm-stats", null,
+      ...[...by].slice(0, 4).map(([t, n]) => h("div.stat", null, h("b", { style: `color:${tColor(t)}` }, n), h("span", null, t))),
+      h("div.stat", null, h("b", null, stud.size), h("span", null, "תלמידים עם אירוע")),
+      sm.notes ? h("div.stat", null, h("b", null, Object.values(sm.notes).reduce((a, n) => a + n, 0)), h("span", null, "הערות מעקב (כל השנה)")) : null);
+
+    // donut
+    const tot = ev.length, R = 52, C = 2 * Math.PI * R;
+    let acc = 0;
+    const donut = sv("svg", { viewBox: "0 0 140 140", class: "sm-donut", role: "img", "aria-label": "התפלגות אירועים לפי סוג" },
+      sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: "var(--line)", "stroke-width": 20 }),
+      ...[...by].filter(([, n]) => n).map(([t, n]) => { const len = n / tot * C, c = sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: tColor(t), "stroke-width": 20,
+        "stroke-dasharray": `${len} ${C - len}`, "stroke-dashoffset": -acc, transform: "rotate(-90 70 70)" }); acc += len; return c; }),
+      sv("text", { x: 70, y: 76, "text-anchor": "middle", class: "sm-donut-n" }, tot));
+    const legend = h("div.sm-legend", null, [...by].map(([t, n]) => h("div", null, h("i", { style: `background:${tColor(t)}` }), h("span", null, t),
+      h("b", null, n), h("span.muted", null, tot ? `${Math.round(n / tot * 100)}%` : ""))));
+    const pie = h("section.sm-card", null, h("h3", null, "לפי סוג אירוע"), h("div.sm-pie", null, donut, legend));
+
+    // weeks
+    const wk = new Map();
+    for (const e of ev) { const k = weekKey(e.d); const m = wk.get(k) || wk.set(k, new Map()).get(k); m.set(e.t, (m.get(e.t) || 0) + 1); }
+    const weeks = [...wk.keys()].sort(), max = Math.max(1, ...[...wk.values()].map(m => [...m.values()].reduce((a, b) => a + b, 0)));
+    const W = 32, H = 110;
+    const trend = h("section.sm-card", null, h("h3", null, "לפי שבוע"),
+      weeks.length ? h("div.sm-scroll", null, sv("svg", { viewBox: `0 0 ${Math.max(weeks.length * W, 80)} ${H + 18}`, style: `width:${Math.max(weeks.length * W, 80)}px;height:${H + 18}px`, class: "sm-trend", role: "img", "aria-label": "אירועים לפי שבוע" },
+        ...weeks.map((k, i) => { let y = H; const g = sv("g", null, sv("title", null, `שבוע ${dm(k)}: ${[...wk.get(k)].map(([t, n]) => `${t} ${n}`).join(", ")}`));
+          for (const [t, n] of [...wk.get(k)]) { const hh = n / max * (H - 6); y -= hh; g.append(sv("rect", { x: i * W + 4, y, width: W - 8, height: hh, rx: 2, fill: tColor(t) })); }
+          g.append(sv("text", { x: i * W + W / 2, y: H + 13, "text-anchor": "middle", class: "sm-ax" }, dm(k).slice(0, 5))); return g; }))) : h("div.muted", null, "אין אירועים"));
+
+    // weekday x hour
+    const grid = new Map(); let gmax = 0;
+    for (const e of ev) if (e.h) { const k = parseISO(e.d).getDay() + "-" + e.h; grid.set(k, (grid.get(k) || 0) + 1); gmax = Math.max(gmax, grid.get(k)); }
+    const hrs = [...new Set(ev.filter(e => e.h).map(e => e.h))].sort((a, b) => a - b), days = [0, 1, 2, 3, 4, 5];
+    const heat = h("section.sm-card", null, h("h3", null, "מתי זה קורה"),
+      hrs.length ? h("div.sm-heat", { style: `--cols:${days.length}` }, h("span"), days.map(d => h("span.hh", null, DAYS[d].slice(0, 3))),
+        hrs.flatMap(hr => [h("span.hh", null, `שעה ${hr}`), ...days.map(d => { const n = grid.get(d + "-" + hr) || 0;
+          return h("span.hc", { title: `${DAYS[d]} שעה ${hr}: ${n}`, style: n ? `background:color-mix(in srgb, var(--danger) ${Math.round(18 + n / gmax * 72)}%, transparent)` : "" }, n || ""); })]))
+        : h("div.muted", null, "אין נתוני שעה"));
+
+    // classes / subjects
+    const cnt = (key) => { const m = new Map(); for (const e of ev) { const k = e[key] || "—"; m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => a[0].localeCompare(b[0], "he")); };
+    const classes = cnt("c"), subjects = cnt("m");
+    const classCard = classes.length > 1 ? h("section.sm-card", null, h("h3", null, "לפי כיתה"), bars(classes, Math.max(...classes.map(x => x[1])))) : null;
+    const subjCard = subjects.length > 1 ? h("section.sm-card", null, h("h3", null, "לפי מקצוע"), bars(subjects, Math.max(...subjects.map(x => x[1])))) : null;
+
+    // students: alphabetical, never ordered by severity; a flag over the threshold
+    const flagOf = r => !partial && r.bad && (r.l ? r.bad / r.l * 100 >= sm.pct : r.bad >= 5);
+    const rows = D.students.filter(s => !F.c || s.c === F.c).map(s => {
+      const mine = ev.filter(e => e.s === s.s && e.c === s.c);
+      const bad = mine.filter(e => !T_GOOD.has(e.t)).length;
+      return { ...s, mine, bad, byT: on.map(t => mine.filter(e => e.t === t).length), n: sm.notes ? (sm.notes[s.s] || 0) : null };
+    }).sort((a, b) => a.c.localeCompare(b.c, "he") || a.s.localeCompare(b.s, "he"));
+    const shown = rows.filter(r => (!partial || r.mine.length) && (!sm.onlyFlag || flagOf(r)));
+    // the threshold acts at once (each step of the arrows, each digit); with a subject/teacher filter the percent means nothing, so it says so
+    let pctT;
+    const pctIn = h("input.input.sm-pct", { type: "number", inputmode: "numeric", min: 1, max: 100, value: sm.pct, "aria-label": "אחוז סף", disabled: partial, on: { input: e => {
+      const v = Math.round(Number(e.target.value)); if (!(v >= 1 && v <= 100)) return;
+      sm.pct = v; try { localStorage.setItem("sumPct", v); } catch (x) { /* no storage */ }
+      clearTimeout(pctT); pctT = setTimeout(() => { paintSum(); const n = document.querySelector(".sm-pct"); if (n) { n.focus(); n.select?.(); } }, 350); } } });
+    const haveLessons = rows.some(r => r.l > 0), nFlag = rows.filter(flagOf).length;
+    const pctOn = haveLessons && !partial;
+    const flagBar = h("div.sm-flagbar", null,
+      h("div.sm-flagrow", null,
+        h("span", null, haveLessons ? "🚩 דגל לתלמיד שהאירועים השליליים שלו (בלי חיזוק חיובי) הם לפחות" : "🚩 דגל לתלמיד עם לפחות 5 אירועים שליליים (בדוח אין מספר שיעורים, אז לא מחשבים אחוז)"),
+        haveLessons ? pctIn : null, haveLessons ? h("span", null, "% מהשיעורים שלו") : null),
+      h("div.sm-flagrow", null,
+        partial ? h("span.muted", null, "הדגלים כבויים כשמסננים לפי מקצוע או מורה, כי מספר השיעורים הוא של כל התלמיד.")
+          : [h("b.sm-flagn", null, `${nFlag} מתוך ${rows.length}`), h("span", null, "תלמידים מסומנים בדגל"),
+             h("button.chip", { type: "button", class: sm.onlyFlag ? "on" : "", on: { click: () => { sm.onlyFlag = !sm.onlyFlag; paintSum(); } } }, sm.onlyFlag ? "מציג רק מסומנים ✓" : "להציג רק מסומנים")]),
+      haveLessons && !partial ? h("div.muted.sm-flaghow", null, "איך מחשבים: אירועים שליליים ÷ שיעורים של התלמיד. למשל 2 אירועים ב-20 שיעורים = 10%. מעלים את המספר ← פחות תלמידים מסומנים.") : null);
+    const evList = r => h("div.sm-evs", null, r.mine.slice().sort((a, b) => b.d.localeCompare(a.d) || a.h - b.h).map(e =>
+      h("div", null, h("i", { style: `background:${tColor(e.t)}` }), h("b", null, e.t), h("span", null, `${dayName(e.d)} ${dm(e.d)}${e.h ? ` · שעה ${e.h}` : ""}`),
+        h("span.muted", null, [e.m, e.u].filter(Boolean).join(" · ")), e.j ? h("span.tag", null, "מוצדק") : null)));
+    const pctOf = r => !partial && r.l && r.bad ? `${(r.bad / r.l * 100).toFixed(1).replace(/\.0$/, "")}%` : "";
+    const cardsList = h("div.sm-cards", null, shown.map(r => {
+      const open = sm.open === r.s + "|" + r.c, fl = flagOf(r), toggle = () => { sm.open = open ? null : r.s + "|" + r.c; paintSum(); };
+      return h("div.sm-stu", { class: (fl ? "flag " : "") + (open ? "open" : ""), tabindex: r.mine.length ? 0 : null, on: r.mine.length ? { click: toggle } : {} },
+        h("div.sm-stu-top", null, h("b.sm-stu-name", null, r.s), fl ? h("span.sm-flag", null, "🚩 דגל") : null, pctOf(r) ? h("span.sm-stu-pct", null, pctOf(r)) : null),
+        h("div.sm-stu-tags", null, on.map((t, i) => r.byT[i] ? h("span.sm-stu-tag", { style: `background:${tColor(t)}` }, `${t} ${r.byT[i]}`) : null),
+          r.n ? h("span.sm-stu-note", null, `📄 ${r.n}`) : null, r.l ? h("span.muted", null, `${r.l} שיעורים`) : null,
+          !r.mine.length ? h("span.muted", null, "אין אירועים") : null),
+        open ? evList(r) : null);
+    }));
+    const tbl = h("table.sm-table", null,
+      h("thead", null, h("tr", null, h("th", null, "תלמיד"), h("th", null, "כיתה"), h("th", null, "שיעורים"), on.map(t => h("th", { style: `color:${tColor(t)}` }, t)),
+        sm.notes ? h("th", null, "הערות") : null, h("th", null, "אחוז"), h("th"))),
+      h("tbody", null, shown.flatMap(r => {
+        const open = sm.open === r.s + "|" + r.c, fl = flagOf(r);
+        const tr = h("tr", { class: (fl ? "flag " : "") + (open ? "open" : ""), tabindex: r.mine.length ? 0 : null, on: r.mine.length ? { click: () => { sm.open = open ? null : r.s + "|" + r.c; paintSum(); },
+          keydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sm.open = open ? null : r.s + "|" + r.c; paintSum(); } } } : {} },
+          h("td", null, r.s), h("td", null, r.c), h("td", null, r.l || "—"), r.byT.map(n => h("td", { class: n ? "" : "zero" }, n)),
+          sm.notes ? h("td", { class: r.n ? "" : "zero" }, r.n) : null,
+          h("td", null, pctOf(r) || "—"),
+          h("td", null, fl ? h("span.sm-flag", { title: "מעל הסף שהגדרתם" }, "דגל") : null));
+        if (!open) return [tr];
+        const det = h("tr.sm-det", null, h("td", { colspan: 5 + on.length + (sm.notes ? 1 : 0) }, evList(r)));
+        return [tr, det];
+      })));
+    const dl = h("button.btn.dl", { type: "button", on: { click: () => csvOut(shown, on) } }, icon("download"), "אקסל");
+    const tableCard = h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, `לפי תלמיד (${shown.length})`), dl), flagBar,
+      shown.length ? [h("div.sm-scroll", null, tbl), cardsList] : h("div.muted", null, "אין תלמידים לתצוגה"),
+      h("p.muted.sm-foot", null, partial ? "בסינון לפי מקצוע או מורה אין אחוזים ודגלים, כי מספר השיעורים הוא של כל התלמיד." : "הרשימה לפי סדר האלף־בית, בלי דירוג. אחוז = אירועים מכלל השיעורים של התלמיד בתקופה."));
+
+    const sc = sm.scope, scope = sc ? h("div.smx-scope", null, h("b", null, sc.names.slice(0, 4).join(" · ") + (sc.names.length > 4 ? ` ועוד ${sc.names.length - 4}` : "")),
+      h("span", null, `${sc.period} · ${dm(sc.from)}–${dm(sc.to)}`)) : null;
+    out.replaceChildren(...[scope, filters, typeChips, stats, h("div.sm-grid", null, pie, trend, heat, classCard, subjCard), tableCard].filter(Boolean));
+  }
+
+  function csvOut(rows, types) {
+    const q = v => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = [["תלמיד", "כיתה", "שיעורים", ...types, "הערות מעקב"].map(q).join(",")];
+    for (const r of rows) lines.push([r.s, r.c, r.l, ...r.byT, r.n === null ? "" : r.n].map(q).join(","));
+    const a = h("a", { href: URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" })), download: `תמונת-מצב-${sm.from}-${sm.to}.csv` });
+    document.body.append(a); a.click(); a.remove(); toast("✓ הקובץ ירד");
+  }
+  $("#sumBack").onclick = () => showView("week");
+  $("#sumOpen").onclick = () => showView("sum");
+
+  // ── covered lessons: everyone, summed per teacher ─────────────────────
+  const fills = { from: null, to: null, group: "who", teacher: "", data: null, ready: false };
+  function schoolYearStart() { const t = new Date(); return `${t.getMonth() >= 8 ? t.getFullYear() : t.getFullYear() - 1}-09-01`; }
+  function monthRange(offset) {
+    const t = new Date(); const a = new Date(t.getFullYear(), t.getMonth() + offset, 1), b = new Date(t.getFullYear(), t.getMonth() + offset + 1, 0);
+    return [iso(a), iso(b)];
+  }
+  function hebShortISO(s) { const p = hebParts(parseISO(s)); return p ? `${p.day} ב${p.month}` : ""; }
+
+  async function loadFills() {
+    const bar = $("#fillsBar"), out = $("#fillsOut");
+    if (!fills.ready) {
+      [fills.from, fills.to] = monthRange(0);
+      fills.ready = true;
+    }
+    async function fetchRows() {
+      out.replaceChildren(loading("קורא את מילויי המקום משוטף…"));
+      try { fills.data = await api(`/api/fills?from=${fills.from}&to=${fills.to}`); }
+      catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); return; }
+      paintOut();
+    }
+    function setRange(a, b) { fills.from = a; fills.to = b; paintBar(); fetchRows(); }
+    function paintBar() {
+      const m0 = monthRange(0), m1 = monthRange(-1);
+      const is = (a, b) => fills.from === a && fills.to === b;
+      const chip = (t, a, b) => h("button.chip", { type: "button", class: is(a, b) ? "on" : "", on: { click: () => setRange(a, b) } }, t);
+      const seg = h("div.seg-scroll", null, h("div.seg", { role: "tablist", "aria-label": "סיכום לפי" }, [["who", "מורה"], ["month", "חודש"], ["day", "יום"], ["cls", "כיתה"], ["inst", "במקום מי"]].map(([k, t]) =>
+        h("button", { type: "button", role: "tab", class: fills.group === k ? "on" : "", on: { click: () => { fills.group = k; paintBar(); paintOut(); } } }, t))));
+      const dl = h("button.btn.dl", { type: "button", on: { click: async () => {
+        dl.disabled = true; const keep = [...dl.childNodes]; put(dl, "מכין…");
+        try {
+          const q = `from=${fills.from}&to=${fills.to}`;
+          if (tg) { await api(`/api/fills?${q}&format=telegram`); toast("✓ הדוח נשלח אליך בטלגרם"); }
+          else {
+            const res = await fetch(`/api/fills?${q}&format=xlsx`, { credentials: "same-origin" });
+            if (!res.ok) throw new Error(`שגיאה (${res.status})`);
+            const a = h("a", { href: URL.createObjectURL(await res.blob()), download: `מילויי-מקום-${fills.from}-${fills.to}.xlsx` });
+            document.body.append(a); a.click(); a.remove(); toast("✓ הקובץ ירד");
+          }
+        } catch (err) { toast(err.message, true); }
+        dl.disabled = false; put(dl, ...keep);
+      } } }, icon("download"), tg ? "בטלגרם" : "אקסל");
+      fills.dl = dl;
+      bar.replaceChildren(
+        h("div.chips", null, chip("החודש", ...m0), chip("חודש קודם", ...m1), chip("כל השנה", schoolYearStart(), iso(new Date()))),
+        h("div.fills-dates", null,
+          datePicker({ value: fills.from, allowSat: true, label: "מתאריך", onPick: d => setRange(d, fills.to < d ? d : fills.to) }),
+          datePicker({ value: fills.to, allowSat: true, label: "עד", onPick: d => setRange(fills.from > d ? d : fills.from, d) })),
+        seg);
+    }
+    function paintOut() {
+      const rows0 = (fills.data && fills.data.rows) || [];
+      const teachers = [...new Set(rows0.map(r => r.sub).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
+      const rows = rows0.filter(r => !fills.teacher || r.sub === fills.teacher);
+      const today = (fills.data && fills.data.today) || todayISO();
+      const sel = h("select.input", { "aria-label": "מורה", on: { change: e => { fills.teacher = e.target.value; paintOut(); } } },
+        h("option", { value: "" }, "כל המורים"), teachers.map(t => h("option", { value: t, selected: fills.teacher === t }, t)));
+      const stats = h("div.stats", null,
+        h("div.stat", null, h("b", null, rows.length), h("span", null, "שעות")),
+        h("div.stat", null, h("b", null, new Set(rows.map(r => r.sub)).size), h("span", null, "מורים")),
+        h("div.stat", null, h("b", null, rows.filter(r => r.type === "שעה נוספת").length), h("span", null, "שעות נוספות")));
+      const keyOf = r => {
+        switch (fills.group) {
+          case "who": return [r.sub || "—", r.sub || "ללא שם", 1];
+          case "month": { const d = parseISO(r.iso); return [r.iso.slice(0, 7), `${MONTHS[d.getMonth()]} ${d.getFullYear()}`, 0]; }
+          case "day": return [r.iso, `${dayName(r.iso)} ${dm(r.iso)} · ${hebShortISO(r.iso)}`, 0];
+          case "cls": return [r.classes || "—", r.classes || "ללא כיתה", 1];
+          default: return [r.instead || "—", r.instead ? `במקום ${r.instead}` : "ללא מורה נעדר", 1];
+        }
+      };
+      const groups = new Map();
+      rows.forEach(r => { const [k, label, mode] = keyOf(r); (groups.get(k) || groups.set(k, { k, label, mode, rows: [] }).get(k)).rows.push(r); });
+      const arr = [...groups.values()].sort((a, b) => a.mode === 0 ? b.k.localeCompare(a.k) : b.rows.length - a.rows.length || a.label.localeCompare(b.label, "he"));
+      const rowEl = r => h("div.fl-row", { class: r.iso > today ? "future" : "" },
+        h("b", null, `${dayName(r.iso)} ${dm(r.iso)}`), h("span.muted", null, hebShortISO(r.iso)),
+        h("span", null, `שעה ${r.hour}`),
+        fills.group === "who" ? null : h("span", null, r.sub),
+        h("span", null, [r.classes, r.subject].filter(Boolean).join(" · ")),
+        r.instead && fills.group !== "inst" ? h("span.muted", null, `במקום ${r.instead}`) : null,
+        r.type === "שעה נוספת" ? h("span.tag", null, "שעה נוספת") : null,
+        r.iso > today ? h("span.tag", null, "בקרוב") : null);
+      out.replaceChildren(h("div.fills-top", null, sel, fills.dl), stats,
+        ...(arr.length ? arr.map(g => h("details.fl-group", null,
+          h("summary", null, h("span", null, g.label), h("span.count", null, `${g.rows.length} ${g.rows.length === 1 ? "שעה" : "שעות"}`)),
+          h("div.fl-list", null, g.rows.slice().sort((a, b) => b.iso.localeCompare(a.iso) || a.hour - b.hour).map(rowEl))))
+          : [h("div.empty-state", null, "אין מילויי מקום בטווח הזה")]));
+    }
+    paintBar();
+    if (!fills.data) fetchRows(); else paintOut();
+  }
+
+  // ── מבט על: a dashboard of absences and covered lessons (the whole school) ─────────────────
+  const db = { range: "year", from: "", to: "", data: null, seq: 0, f: { t: "", r: "", c: "", m: "", w: "" }, all: false };
+  const R_COLOR = { "מחלה": "#3b82f6", "מחלת ילד": "#22b8ee", "אחר": "#94a3b8", "הצהרה": "#8b7cf6", "הרצאה": "#14b8a6", "חופשה": "#ff8a1c" };
+  const R_FALL = ["#f0609e", "#4f46e5", "#f5b10b", "#0ea5e9", "#a78bfa", "#2dd4bf"];
+  const rColor = r => R_COLOR[r] || R_FALL[[...r].reduce((a, c) => a + c.charCodeAt(0), 0) % R_FALL.length];
+
+  function dashRange(k) {
+    const t = todayISO();
+    if (k === "month") return monthRange(0);
+    if (k === "prev") return monthRange(-1);
+    if (k === "year") return [schoolYearStart(), t];
+    if (k === "all") return [schoolYearStart(), `${Number(schoolYearStart().slice(0, 4)) + 1}-06-30`];
+    return [db.from, db.to];
+  }
+  function loadDash() {
+    if (!db.from) [db.from, db.to] = dashRange(db.range);
+    paintDashBar();
+    if (!db.data) fetchDash(); else paintDash();
+  }
+  function paintDashBar() {
+    const bar = $("#dashBar");
+    const chip = (k, t) => h("button.chip", { type: "button", class: db.range === k ? "on" : "", on: { click: () => {
+      db.range = k; if (k !== "custom") [db.from, db.to] = dashRange(k); db.data = null; paintDashBar(); if (k !== "custom") fetchDash(); } } }, t);
+    const dates = db.range === "custom" ? h("div.fills-dates", null,
+      datePicker({ value: db.from, allowSat: true, label: "מתאריך", onPick: d => { db.from = d; if (db.to < d) db.to = d; paintDashBar(); fetchDash(); } }),
+      datePicker({ value: db.to, allowSat: true, label: "עד", onPick: d => { db.to = d; if (db.from > d) db.from = d; paintDashBar(); fetchDash(); } })) : null;
+    put(bar, h("div.chips", null, chip("month", "החודש"), chip("prev", "חודש קודם"), chip("year", "מתחילת השנה"), chip("all", "כל השנה"), chip("custom", "תאריכים")), dates,
+      db.busy ? h("span.smx-status", { role: "status" }, "מעדכן…") : null);
+  }
+  async function fetchDash() {
+    const my = ++db.seq, out = $("#dashOut");
+    db.busy = true; paintDashBar();
+    if (!db.data) out.replaceChildren(loading("קורא את ההיעדרויות והמילויים משוטף… זה יכול לקחת כמה שניות"));
+    else out.classList.add("smx-busy");
+    try {
+      const r = await api(`/api/dashboard?from=${db.from}&to=${db.to}`);
+      if (my !== db.seq) return;
+      db.data = r; db.f = { t: "", r: "", c: "", m: "", w: "" };
+    } catch (err) {
+      if (my !== db.seq) return;
+      db.busy = false; db.data = null; out.classList.remove("smx-busy"); paintDashBar();
+      out.replaceChildren(h("div.empty-state", null, err.message)); return;
+    }
+    db.busy = false; out.classList.remove("smx-busy"); paintDashBar(); paintDash();
+  }
+
+  function paintDash() {
+    const out = $("#dashOut"), D = db.data;
+    if (!D) return;
+    const F = db.f;
+    const wd = iso_ => parseISO(iso_).getDay();
+    const lessonInfo = l => objInfo({ label: l, group: true });
+    // every row once, with its class and subject
+    const lessons = D.lessons.map(x => { const i = lessonInfo(x.l); return { ...x, c: i.cls || "—", m: i.subject || "—", w: wd(x.d) }; });
+    const fills = D.fills.map(x => ({ ...x, w: wd(x.d) }));
+    const days = D.days.map(x => ({ ...x, w: wd(x.d) }));
+    const uniq = (arr, k) => [...new Set(arr.map(x => x[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "he"));
+    const okDay = x => (!F.t || x.t === F.t) && (!F.r || x.r === F.r) && (F.w === "" || String(x.w) === F.w);
+    const okLes = x => okDay(x) && (!F.c || x.c === F.c) && (!F.m || x.m === F.m);
+    const okFill = x => (!F.c || x.c === F.c) && (!F.m || x.m === F.m) && (F.w === "" || String(x.w) === F.w) && (!F.t || x.i === F.t) ;
+    const dd = days.filter(okDay), ll = lessons.filter(okLes), ff = fills.filter(okFill);
+    if (!days.length && !fills.length) { out.replaceChildren(h("div.empty-state", null, "אין היעדרויות או מילויי מקום בתקופה הזו")); return; }
+
+    const sel = (key, label, vals, fmt = v => v) => vals.length > 1 ? h("select.smx-sel", { "aria-label": label, class: F[key] ? "set" : "",
+      on: { change: e => { F[key] = e.target.value; paintDash(); } } }, h("option", { value: "" }, label), vals.map(v => h("option", { value: String(v), selected: F[key] === String(v) }, fmt(v)))) : null;
+    const filters = h("div.smx-fbar", null, h("span.muted", null, "סינון:"),
+      sel("t", "כל המורים", uniq(days, "t")), sel("r", "כל הסיבות", uniq(days, "r")), sel("c", "כל הכיתות", uniq(lessons, "c")),
+      sel("m", "כל המקצועות", uniq(lessons, "m")), sel("w", "כל הימים", [0, 1, 2, 3, 4, 5], v => DAYS[v]),
+      Object.values(F).some(Boolean) ? h("button.smx-clear", { type: "button", on: { click: () => { db.f = { t: "", r: "", c: "", m: "", w: "" }; paintDash(); } } }, "ניקוי סינון") : null);
+
+    // numbers
+    const nLes = ll.length, nFil = ll.filter(x => x.f).length, pct = nLes ? Math.round(nFil / nLes * 100) : 0;
+    const miss = dd.filter(x => x.k === false).length;
+    const stat = (n, t, c) => h("div.stat", null, h("b", { style: c ? `color:${c}` : "" }, n), h("span", null, t));
+    const stats = h("div.sm-stats", null, stat(dd.length, "ימי היעדרות"), stat(new Set(dd.map(x => x.t)).size, "מורים נעדרו"),
+      stat(nLes, "שיעורים בלי המורה"), stat(`${pct}%`, `כיסוי (${nFil} מולאו)`, pct >= 90 ? "#14b8a6" : pct >= 70 ? "#ff8a1c" : "#ef3d4f"),
+      stat(ff.length, "שעות מילוי מקום"), miss ? stat(miss, "בלי אישור מחלה", "#ef3d4f") : null);
+
+    // reasons: donut
+    const rs = new Map(); dd.forEach(x => rs.set(x.r, (rs.get(x.r) || 0) + 1));
+    const rArr = [...rs].sort((a, b) => b[1] - a[1]), rTot = dd.length, R = 52, C = 2 * Math.PI * R;
+    let acc = 0;
+    const donut = sv("svg", { viewBox: "0 0 140 140", class: "sm-donut", role: "img", "aria-label": "ימי היעדרות לפי סיבה" },
+      sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: "var(--line)", "stroke-width": 20 }),
+      ...rArr.map(([r, n]) => { const len = n / rTot * C, c = sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: rColor(r), "stroke-width": 20,
+        "stroke-dasharray": `${len} ${C - len}`, "stroke-dashoffset": -acc, transform: "rotate(-90 70 70)" }); acc += len; return c; }),
+      sv("text", { x: 70, y: 76, "text-anchor": "middle", class: "sm-donut-n" }, rTot));
+    const reasonCard = h("section.sm-card", null, h("h3", null, "לפי סיבה"), h("div.sm-pie", null, donut,
+      h("div.sm-legend", null, rArr.map(([r, n]) => h("div", null, h("i", { style: `background:${rColor(r)}` }), h("span", null, r), h("b", null, n), h("span.muted", null, `${Math.round(n / rTot * 100)}%`))))));
+
+    // months, stacked by reason
+    const mo = new Map(); dd.forEach(x => { const k = x.d.slice(0, 7); const m = mo.get(k) || mo.set(k, new Map()).get(k); m.set(x.r, (m.get(x.r) || 0) + 1); });
+    const mKeys = [...mo.keys()].sort(), mMax = Math.max(1, ...[...mo.values()].map(m => [...m.values()].reduce((a, b) => a + b, 0)));
+    const W = 52, H = 120;
+    const monthCard = h("section.sm-card", null, h("h3", null, "לפי חודש"), mKeys.length ? h("div.sm-scroll", null,
+      sv("svg", { viewBox: `0 0 ${Math.max(mKeys.length * W, 120)} ${H + 22}`, style: `width:${Math.max(mKeys.length * W, 120)}px;height:${H + 22}px`, class: "sm-trend", role: "img", "aria-label": "ימי היעדרות לפי חודש" },
+        ...mKeys.map((k, i) => { let y = H; const g = sv("g", null, sv("title", null, `${MONTHS[Number(k.slice(5)) - 1]}: ${[...mo.get(k)].map(([r, n]) => `${r} ${n}`).join(", ")}`));
+          for (const [r, n] of mo.get(k)) { const hh = n / mMax * (H - 28); y -= hh; g.append(sv("rect", { x: i * W + 8, y, width: W - 16, height: hh, rx: 3, fill: rColor(r) })); }
+          const tot = [...mo.get(k).values()].reduce((a, b) => a + b, 0);
+          g.append(sv("text", { x: i * W + W / 2, y: y - 4, "text-anchor": "middle", class: "sm-ax" }, tot));
+          g.append(sv("text", { x: i * W + W / 2, y: H + 15, "text-anchor": "middle", class: "sm-ax" }, MONTHS[Number(k.slice(5)) - 1])); return g; }))) : h("div.muted", null, "אין נתונים"));
+
+    // weekdays
+    const wdc = [0, 1, 2, 3, 4, 5].map(d => [DAYS[d], dd.filter(x => x.w === d).length]);
+    const wdCard = h("section.sm-card", null, h("h3", null, "לפי יום בשבוע"), bars(wdc, Math.max(1, ...wdc.map(x => x[1]))));
+
+    // who is absent most
+    const byT = new Map();
+    dd.forEach(x => { const o = byT.get(x.t) || byT.set(x.t, { t: x.t, days: 0, les: 0, fil: 0, r: new Map() }).get(x.t); o.days++; o.r.set(x.r, (o.r.get(x.r) || 0) + 1); });
+    ll.forEach(x => { const o = byT.get(x.t); if (o) { o.les++; o.fil += x.f; } });
+    const tArr = [...byT.values()].sort((a, b) => b.days - a.days || b.les - a.les || a.t.localeCompare(b.t, "he"));
+    const tMax = Math.max(1, ...tArr.map(x => x.days)), shown = db.all ? tArr : tArr.slice(0, 12);
+    const whoCard = h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, `מי נעדר הכי הרבה (${tArr.length} מורים)`),
+        tArr.length > 12 ? h("button.chip", { type: "button", on: { click: () => { db.all = !db.all; paintDash(); } } }, db.all ? "הצגת הראשונים בלבד" : "הצגת כולם") : null),
+      h("div.sm-scroll", null, h("table.sm-table", null,
+        h("thead", null, h("tr", null, h("th", null, "מורה"), h("th", null, "ימי היעדרות"), h("th"), h("th", null, "שיעורים"), h("th", null, "לא מולאו"), h("th", null, "סיבות"))),
+        h("tbody", null, shown.map(x => h("tr", null, h("td", null, x.t), h("td", null, x.days),
+          h("td.dbar", null, h("span.sb-t", null, h("i", { style: `width:${Math.max(3, x.days / tMax * 100)}%` }))),
+          h("td", null, x.les), h("td", { class: x.les - x.fil ? "" : "zero" }, x.les - x.fil),
+          h("td", null, [...x.r].sort((a, b) => b[1] - a[1]).map(([r, n]) => h("span.dchip", { style: `--c:${rColor(r)}` }, `${r} ${n}`)))))))),
+      h("p.muted.sm-foot", null, "הנתונים לפי שוטף, בתקופה ובסינון שנבחרו. ימי היעדרות כוללים כל סיבה."));
+
+    // when lessons stay without a substitute: day x hour
+    const un = ll.filter(x => !x.f), grid = new Map(); let gmax = 0;
+    un.forEach(x => { const k = x.w + "-" + x.h; grid.set(k, (grid.get(k) || 0) + 1); gmax = Math.max(gmax, grid.get(k)); });
+    const hrs = [...new Set(un.map(x => x.h))].sort((a, b) => a - b), dDays = [0, 1, 2, 3, 4, 5];
+    const heat = h("section.sm-card", null, h("h3", null, `מתי נשארו שיעורים בלי ממלא מקום (${un.length})`),
+      hrs.length ? h("div.sm-heat", { style: `--cols:${dDays.length}` }, h("span"), dDays.map(d => h("span.hh", null, DAYS[d].slice(0, 3))),
+        hrs.flatMap(hr => [h("span.hh", null, `שעה ${hr}`), ...dDays.map(d => { const n = grid.get(d + "-" + hr) || 0;
+          return h("span.hc", { title: `${DAYS[d]} שעה ${hr}: ${n}`, style: n ? `background:color-mix(in srgb, var(--danger) ${Math.round(18 + n / gmax * 72)}%, transparent)` : "" }, n || ""); })]))
+        : h("div.muted", null, "כל השיעורים כוסו"));
+
+    // classes and subjects hit by absences
+    const cnt = (arr, key) => { const m = new Map(); arr.forEach(x => { const o = m.get(x[key]) || m.set(x[key], { n: 0, u: 0 }).get(x[key]); o.n++; o.u += x.f ? 0 : 1; }); return [...m].sort((a, b) => b[1].n - a[1].n); };
+    const pair = (arr, lim) => { const mx = Math.max(1, ...arr.map(x => x[1].n)); return h("div.sm-bars", null, arr.slice(0, lim).map(([k, o]) => h("div.sm-bar", null,
+      h("span.sb-l", { title: k }, k), h("span.sb-t", null, h("i", { style: `width:${Math.max(2, o.n / mx * 100)}%` })), h("b", null, o.u ? `${o.n} · ${o.u} בלי` : o.n)))); };
+    const clsCard = h("section.sm-card", null, h("h3", null, "כיתות שנפגעו (שיעורים בלי המורה)"), pair(cnt(ll, "c"), 10));
+    const subjCard = h("section.sm-card", null, h("h3", null, "מקצועות שנפגעו"), pair(cnt(ll, "m"), 10));
+
+    // who covered the most
+    const fc = new Map(); ff.forEach(x => fc.set(x.u, (fc.get(x.u) || 0) + 1));
+    const fArr = [...fc].sort((a, b) => b[1] - a[1]), fMax = Math.max(1, ...fArr.map(x => x[1]));
+    const coverCard = h("section.sm-card", null, h("h3", null, `מי מילא הכי הרבה מקום (${ff.length} שעות)`), fArr.length ? bars(fArr.slice(0, 12), fMax) : h("div.muted", null, "אין מילויים"));
+
+    // weeks
+    const wk = new Map(); dd.forEach(x => { const k = weekKey(x.d); wk.set(k, (wk.get(k) || 0) + 1); });
+    const wKeys = [...wk.keys()].sort(), wMax = Math.max(1, ...wk.values());
+    const Wd = 30, Hd = 100;
+    const weekCard = h("section.sm-card", null, h("h3", null, "ימי היעדרות לפי שבוע"), wKeys.length ? h("div.sm-scroll", null,
+      sv("svg", { viewBox: `0 0 ${Math.max(wKeys.length * Wd, 120)} ${Hd + 20}`, style: `width:${Math.max(wKeys.length * Wd, 120)}px;height:${Hd + 20}px`, class: "sm-trend", role: "img", "aria-label": "ימי היעדרות לפי שבוע" },
+        ...wKeys.map((k, i) => { const n = wk.get(k), hh = n / wMax * (Hd - 8);
+          return sv("g", null, sv("title", null, `שבוע ${dm(k)}: ${n}`), sv("rect", { x: i * Wd + 5, y: Hd - hh, width: Wd - 10, height: hh, rx: 3, fill: "var(--accent)" }),
+            sv("text", { x: i * Wd + Wd / 2, y: Hd + 13, "text-anchor": "middle", class: "sm-ax" }, dm(k).slice(0, 5))); }))) : h("div.muted", null, "אין נתונים"));
+
+    $("#dashOut").replaceChildren(filters, stats, h("div.sm-grid", null, monthCard, reasonCard, wdCard, weekCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard])), whoCard);   // the principal's page has no ranking of substitutes
+  }
+
+  // ── week ─────────────────────────────────────────────────────────────
+  $("#prevWeek").onclick = () => { state.weekOf = addDays(state.weekOf, -7); loadWeek(); };
+  $("#nextWeek").onclick = () => { state.weekOf = addDays(state.weekOf, 7); loadWeek(); };
+  $("#thisWeek").onclick = () => { state.weekOf = todayISO(); state.selDay = null; weekPicker.setValue(todayISO()); loadWeek(); };
+  const weekPicker = datePicker({ value: todayISO(), label: matchMedia("(max-width: 760px)").matches ? "" : "מעבר ל:", onPick: d => {   // a phone: no label, so it fits beside "היום"
+    state.weekOf = d; state.selDay = d; loadWeek(); } });
+  $("#thisWeek").after(weekPicker);
+
+  function kindOf(item) {
+    const s = item.status || "", t = item.text || "";
+    if (item.kind === "lesson") return "lesson";
+    if (s.includes("פרטני") || t.startsWith("פרטני")) return "k-private";
+    if (s.includes("שהייה") || t.startsWith("שהייה")) return "k-stay";
+    if (s.includes("אישי")) return "k-event";
+    return "k-other";
+  }
+  function lessonState(item) {
+    const s = item.status || "";
+    if (s === "הוזן דוח") return "done";
+    if (s === "טרם הוזן דוח") return "todo";
+    if (s === "שיעור שבוטל") return "cancel";
+    return "future";
+  }
+  function weekTeacher(w) {
+    if (w.teacher) return w.teacher;
+    const count = {};
+    for (const d of w.days) for (const x of d.hours) for (const it of x.items)
+      if (it.kind === "lesson" && it.lines && it.lines[0]) count[it.lines[0]] = (count[it.lines[0]] || 0) + 1;
+    return Object.entries(count).sort((a, b) => b[1] - a[1]).map(e => e[0])[0] || "";
+  }
+  function lessonParts(item, teacher) {
+    const all = (item.lines || []).filter(l => !/^\d+$/.test(l));
+    // A substitution starts with "מילוי מקום ע"י <who>". When <who> is me, I am
+    // covering for the teacher on the next line (swap). Otherwise someone else
+    // covered my own lesson while I was away (covered).
+    const subLine = all.find(l => l.startsWith("מילוי מקום"));
+    if (subLine) {
+      const by = subLine.replace(/^מילוי מקום\s*(ע["״]י)?\s*/, "").trim();
+      const rest = all.filter(l => l !== subLine);
+      if (!by || by === teacher) {
+        const r = rest.filter(l => l !== teacher);
+        if (r.length >= 3) return { subject: r[1], cls: r[2], sub: `במקום ${r[0]}`, swap: true, absent: r[0] };
+        return { subject: r[0] || "מילוי מקום", cls: r.slice(1).join(" · "), sub: "מילוי מקום", swap: true };
+      }
+      const r = rest.filter(l => l !== teacher);
+      return { subject: r[0] || "שיעור", cls: r.slice(1).join(" · "), sub: `ממלא מקום: ${by}`, covered: true };
+    }
+    const lines = all.filter(l => l !== teacher);
+    return { subject: lines[0] || "שיעור", cls: lines.slice(1).join(" · "), sub: "" };
+  }
+  const swapIcon = () => {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", "swap-ic"); svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M20 8a8 8 0 0 0-14.3-3M4 4v4h4M4 16a8 8 0 0 0 14.3 3M20 20v-4h-4");
+    svg.append(path); return svg;
+  };
+
+  async function loadWeek() {
+    const grid = $("#grid");
+    grid.replaceChildren(loading());
+    $("#weekLabel").textContent = "טוען…";
+    try {
+      const w = await api(`/api/week?date=${state.weekOf}`);
+      w.teacher = weekTeacher(w);
+      state.week = w;
+      $("#who").textContent = w.teacher || "";
+      renderWeek();
+    } catch (err) {
+      grid.replaceChildren(h("div.empty-state", null, err.message));
+    }
+  }
+
+  function renderWeek() {
+    const w = state.week, grid = $("#grid");
+    const days = w.days;
+    if (!days.length) { grid.replaceChildren(h("div.empty-state", null, "אין מערכת בשבוע הזה")); return; }
+    $("#weekLabel").textContent = `${dm(days[0].date)} עד ${dm(days[days.length - 1].date)}`;
+    {
+      const a = parseISO(days[0].date), b = parseISO(days[days.length - 1].date);
+      const month = a.getMonth() === b.getMonth() ? MONTHS[a.getMonth()] : `${MONTHS[a.getMonth()]}–${MONTHS[b.getMonth()]}`;
+      const ha = hebParts(a), hb = hebParts(b);
+      // the Hebrew date leads; the civil one sits beside it, small
+      const civil = `${month} ${a.getDate()}–${b.getDate()}`;
+      $("#weekTitle").replaceChildren(...(ha && hb
+        ? [h("span.wt-main", null, ha.month === hb.month
+              ? [h("span.wt-days", null, `${ha.day}–${hb.day}`), ` ב${ha.month}`]
+              : [h("span.wt-days", null, ha.day), ` ב${ha.month} – `, h("span.wt-days", null, hb.day), ` ב${hb.month}`]),
+           h("span.wt-heb", null, `${hb.year} · `, h("bdi", { dir: "rtl" }, civil))]
+        : [h("span.wt-main", null, `${month} `, h("bdi.wt-days", { dir: "ltr" }, `${a.getDate()}–${b.getDate()}`))]));
+    }
+    const today = todayISO();
+    if (!state.selDay || !days.some(d => d.date === state.selDay)) {
+      state.selDay = (days.find(d => d.date === today) || days.find(d => d.date > today) || days[0]).date;
+    }
+    // phone: one day at a time
+    $("#dayChips").replaceChildren(...days.map(d => h("button.day-chip", {
+      class: (d.date === state.selDay ? "active" : "") + (d.date === today ? " today" : ""),
+      on: { click: () => { state.selDay = d.date; renderWeek(); } },
+    }, ...dayChipLabel(d.date))));
+
+    requestAnimationFrame(() => { const a = $("#dayChips .active"); if (a) a.scrollIntoView({ inline: "center", block: "nearest" }); });
+    const hours = [...new Set(days.flatMap(d => d.hours.filter(x => x.items.length).map(x => x.hour)))].sort((a, b) => a - b);
+    grid.style.setProperty("--days", days.length);
+    const kids = [h("div")];
+    for (const d of days) {
+      const hp = hebParts(parseISO(d.date));
+      kids.push(h("div.g-head", { class: (d.date === today ? "today" : "") + (d.date === state.selDay ? " sel" : "") },
+        h("span.gh-day", null, dayName(d.date)),
+        h("span.gh-num", null, hp ? hp.day : parseISO(d.date).getDate()),
+        h("span.gh-heb", null, hp ? `${hp.month} · ${dm(d.date)}` : dm(d.date)),
+        (c => c ? h("span.gh-cal", { class: "k-" + c.kind }, calLine(c)) : null)(calOf(d.date))));
+    }
+    if (!hours.length) {
+      grid.replaceChildren(...kids, h("div.empty-state", null, "אין שיעורים בשבוע הזה"));
+      return;
+    }
+    for (const hr of hours) {
+      kids.push(h("div.g-hour", null, hr));
+      for (const d of days) {
+        const c = calOf(d.date), gone = c && (c.kind === "off" || (c.kind === "short" && hr > c.last));
+        const cell = h("div.g-cell", { class: (d.date === today ? "today" : "") + (d.date === state.selDay ? " sel" : "") + (gone ? " cal-gone" : "") });
+        const slot = d.hours.find(x => x.hour === hr);
+        const items = slot ? slot.items : [];
+        if (!items.length) cell.append(h("div.empty-slot"));
+        for (const it of items) {
+          const el = renderSlot(it, d.date, hr, w.teacher);
+          if (c && c.kind === "short" && hr === c.last) el.append(h("span.cal-tag.last", null, "שיעור אחרון להיום"));
+          if (gone) el.append(h("span.cal-tag.gone", null, c.kind === "off" ? `אין לימודים · ${c.title}` : `אין לימודים · יום מקוצר (סיום ${c.end})`));
+          cell.append(el);
+        }
+        kids.push(cell);
+      }
+    }
+    grid.replaceChildren(...kids);
+  }
+
+  function renderSlot(it, date, hour, teacher) {
+    const k = kindOf(it);
+    if (k !== "lesson") {
+      const [title, ...rest] = (it.text || "").split(" - ");
+      const parts = [...new Set(rest.join(" - ").split(/[,(]/).map(x => x.replace(/\)/g, "").trim())
+        .filter(x => x && x !== title.trim()))];
+      const kids2 = [h("div.s-title", null, title), parts.length ? h("div.s-sub", null, parts.slice(0, 2).join(" · ")) : null];
+      if (!it.eventUrl) return h("div.slot", { class: k, title: it.text }, ...kids2);
+      return h("button.slot", { class: k, title: it.text, on: { click: () => openEvent(it, date, hour, title) } }, ...kids2);
+    }
+    const p = lessonParts(it, teacher), st = lessonState(it);
+    const label = { done: "הוזן דוח", todo: "טרם הוזן דוח", future: "טרם התקיים", cancel: "בוטל" }[st];
+    return h("button.slot.lesson", {
+      class: st + (p.swap ? " swap" : "") + (p.covered ? " covered" : ""),
+      style: `--subj:${inkOf(p.subject)}`, on: { click: () => openLesson(it, date, hour, p) },
+      "aria-label": `${p.swap ? "מילוי מקום: " : ""}${p.subject} ${p.cls}, שעה ${hour}, ${label}`,
+      title: p.swap ? `מילוי מקום ${p.sub} · ${label}` : label,
+    },
+      h("div.s-title", null, p.swap ? swapIcon() : null, p.subject, h("i.mark-st", { class: st, "aria-hidden": "true" })),
+      h("div.s-sub", null, [p.cls, p.sub].filter(Boolean).join(" · ") || label));
+  }
+
+  // ── sheet (side panel) ──────────────────────────────────────────────
+  // Enters and leaves along the same path (from the start edge). It rides a
+  // spring that starts from where it is now, so a close can be grabbed back.
+  // On the header it follows the finger 1:1 and a flick closes it.
+  let sheetGuard = null;
+  const sheetEl = $("#sheet"), backdrop = $("#sheetBackdrop");
+  const sheetState = { x: 0, anim: null, open: false, closing: false };
+  const sheetW = () => sheetEl.offsetWidth || window.innerWidth;
+  // RTL: the panel sits on the right, so "away" is +x.
+  const awaySign = () => (getComputedStyle(document.documentElement).direction === "rtl" ? 1 : -1);
+  function sheetSet(x) {
+    sheetState.x = x;
+    sheetEl.style.transform = `translate3d(${x * awaySign()}px,0,0)`;
+    backdrop.style.opacity = String(Math.max(0, Math.min(1, 1 - x / sheetW())));
+  }
+  function sheetTo(target, opts, done) {
+    if (sheetState.anim) sheetState.anim.stop();
+    if (reduceMotion.matches) {  // gentle cross-fade instead of a slide
+      sheetEl.style.transition = backdrop.style.transition = "opacity .2s ease";
+      sheetEl.style.transform = "none";
+      requestAnimationFrame(() => {
+        sheetEl.style.opacity = backdrop.style.opacity = target === 0 ? "1" : "0";
+      });
+      sheetState.x = target;
+      setTimeout(() => { sheetEl.style.transition = backdrop.style.transition = ""; if (done) done(); }, 220);
+      return;
+    }
+    sheetState.anim = spring(sheetState.x, target, opts, sheetSet, () => { sheetState.anim = null; if (done) done(); });
+  }
+  function openSheet(title, sub, body, foot) {
+    document.querySelectorAll(".pk-scrim, .pk").forEach(e => e.remove());
+    const head = h("div.sh-head", null,
+      h("div", null, h("h2", null, title), sub ? h("div.sub", null, sub) : null),
+      h("button.icon-btn.close", { "aria-label": "סגירה", on: { click: closeSheet } }, icon("close")));
+    attachSheetDrag(head);
+    sheetEl.replaceChildren(...[head, h("div.sh-body", null, body),
+      foot ? h("div.sh-foot", null, foot) : null].filter(Boolean));
+    if (!sheetState.open || sheetState.closing) {
+      // A close still in flight is re-targeted from where it is now.
+      const fresh = !sheetState.open;
+      sheetState.open = true; sheetState.closing = false;
+      sheetEl.classList.remove("hidden"); backdrop.classList.remove("hidden");
+      if (fresh) { sheetEl.style.opacity = reduceMotion.matches ? "0" : "1"; sheetSet(sheetW()); }
+      const v = sheetState.anim ? sheetState.anim.velocity : 0;
+      sheetTo(0, { response: 0.35, damping: 1, velocity: v });
+      if (tg) tg.BackButton.show();
+    }
+  }
+  function finishClose() {
+    document.querySelectorAll(".pk-scrim, .pk").forEach(e => e.remove());
+    sheetState.open = false; sheetState.closing = false;
+    sheetEl.classList.add("hidden"); backdrop.classList.add("hidden");
+    if (tg) tg.BackButton.hide();
+  }
+  function closeSheet(velocity = 0) {
+    if (!sheetState.open) return;
+    if (sheetGuard && !sheetGuard()) { sheetTo(0, { response: 0.3, damping: 0.8 }); return; }
+    sheetGuard = null;
+    sheetState.closing = true;
+    sheetTo(sheetW(), { response: 0.32, damping: 1, velocity: typeof velocity === "number" ? velocity : 0 }, finishClose);
+  }
+  function attachSheetDrag(head) {
+    let id = null, startX = 0, grab = 0, moved = false, hist = [];
+    head.addEventListener("pointerdown", e => {
+      if (e.target.closest("button, a, input, select, textarea")) return;
+      id = e.pointerId; head.setPointerCapture(id);
+      if (sheetState.anim) { sheetState.anim.stop(); sheetState.anim = null; }  // grab it mid-flight
+      startX = e.clientX; grab = sheetState.x; moved = false; hist = [{ t: e.timeStamp, x: sheetState.x }];
+    });
+    head.addEventListener("pointermove", e => {
+      if (e.pointerId !== id) return;
+      const dx = (e.clientX - startX) * awaySign();
+      if (!moved && Math.abs(dx) < 10) return;  // small threshold before committing
+      moved = true;
+      let x = grab + dx;
+      if (x < 0) x = rubberband(x, sheetW());   // soft edge when pulled further in
+      sheetSet(x);
+      hist.push({ t: e.timeStamp, x }); if (hist.length > 6) hist.shift();
+    });
+    const end = e => {
+      if (e.pointerId !== id) return;
+      id = null;
+      if (!moved) return;
+      const a = hist[0], b = hist[hist.length - 1];
+      const v = b.t > a.t ? (b.x - a.x) / ((b.t - a.t) / 1000) : 0;
+      const w = sheetW(), rest = sheetState.x + project(v);
+      const close = Math.abs(v) > 400 ? v > 0 : rest > w * 0.45;  // velocity sign decides a flick
+      if (close) closeSheet(v);
+      else sheetTo(0, { response: 0.3, damping: 0.8, velocity: v });
+    };
+    head.addEventListener("pointerup", end);
+    head.addEventListener("pointercancel", end);
+  }
+  backdrop.addEventListener("click", () => closeSheet());
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !openPop) closeSheet(); });
+  if (tg) tg.BackButton.onClick(() => closeSheet());
+
+  // ── lesson diary ────────────────────────────────────────────────────
+  const NEG = new Set(["חיסור", "איחור", "הפרעה", "אי הבאת ציוד", "אי הכנת ש.ב"]);
+  const WARN = new Set(["יציאה לפעילות בית-ספרית"]);
+  const JUSTIFIABLE = new Set(["איחור", "חיסור"]);      // events that can be justified in the same save
+
+  async function openLesson(it, date, hour, p) {
+    const title = `${p.subject}${p.cls ? " · " + p.cls : ""}`;
+    const sub = `${p.swap ? "⇄ מילוי מקום " + p.sub + " · " : ""}שעה ${hour} · יום ${dayName(date)} ${dm(date)}`;
+    openSheet(title, sub, loading("פותח את דוח השיעור…"));
+    let L;
+    try { L = await api(`/api/lesson?url=${encodeURIComponent(it.url)}&key=${encodeURIComponent(title)}`); }
+    catch (err) { openSheet(title, sub, h("div.empty-state", null, err.message)); return; }
+    renderLesson(it.url, L, title, sub);
+  }
+
+  function renderLesson(url, L, title, sub) {
+    const draft = { status: null, topicId: null, topicText: null, events: {}, remarks: {}, justify: {} };
+    const eff = k => draft[k] !== null ? draft[k] : L[k];
+    const evOf = (s, tid) => (draft.events[s.sid] && tid in draft.events[s.sid]) ? draft.events[s.sid][tid] : !!s.events[tid];
+    const remOf = s => (s.sid in draft.remarks) ? draft.remarks[s.sid] : s.remark;
+    const dirty = () => ["status", "topicId", "topicText"].some(k => draft[k] !== null)
+      || Object.keys(draft.events).length || Object.keys(draft.remarks).length || Object.keys(draft.justify).length;
+    const freeOpt = L.topicOptions.find(o => o.free);
+
+    const statusSeg = h("div.seg");
+    const topicSel = h("select", { "aria-label": "נושא השיעור" },
+      h("option", { value: "" }, "— בחר נושא —"),
+      L.topicOptions.map(o => h("option", { value: o.id, selected: o.id === L.topicId }, o.label)));
+    // The free topic ("נושא לימוד אחר") is the default and its list is hidden:
+    // only the "what was learned" box shows. A topic saved earlier from the
+    // list is shown as text, so nothing changes unless the teacher edits it.
+    const listTopic = L.topicOptions.find(o => o.id === L.topicId && !o.free);
+    const topicText = h("textarea", { placeholder: "מה נלמד בשיעור", value: L.topicText || (listTopic ? listTopic.label : "") });
+    const topicStart = topicText.value;
+    const recent = (L.recentTopics || []).filter(t => t !== topicStart).slice(0, 4);
+    const topicSuggest = freeOpt && recent.length ? h("div.chips.topic-suggest", null,
+      h("span.muted", null, "מהשיעורים הקודמים:"),
+      recent.map(t => h("button.chip", { type: "button", title: t, on: { click: () => {
+        topicText.value = t; topicText.dispatchEvent(new Event("input")); haptic("light");
+      } } }, t.length > 34 ? t.slice(0, 33) + "…" : t))) : null;
+    const topicTextField = h("div.field", null,
+      h("label", null, freeOpt ? "מה נלמד בשיעור" : "נושא לימוד אחר: מה נלמד"), topicText, topicSuggest);
+    const footInfo = h("div.grow");
+    const saveBtn = h("button.btn.primary", { on: { click: save } }, "שמירה");
+    const resetBtn = h("button.btn.ghost", { on: { click: () => renderLesson(url, L, title, sub) } }, "ביטול שינויים");
+
+    function syncTopic() {
+      if (freeOpt) return;  // list hidden, the text box always shows
+      const opt = L.topicOptions.find(o => o.id === eff("topicId"));
+      topicTextField.classList.toggle("hidden", !(opt && opt.free));
+    }
+    function syncStatus() {
+      statusSeg.replaceChildren(
+        h("button", { class: eff("status") === "1" ? "on" : "", on: { click: () => setStatus("1") } }, "התקיים כרגיל"),
+        h("button", { class: eff("status") === "0" ? "on" : "", on: { click: () => setStatus("0") } }, "בוטל"));
+    }
+    function setStatus(v) { draft.status = v === L.status ? null : v; syncStatus(); syncFoot(); }
+    function syncFoot() {
+      const n = Object.values(draft.events).reduce((a, x) => a + Object.keys(x).length, 0)
+        + Object.keys(draft.remarks).length + Object.keys(draft.justify).length + ["status", "topicId", "topicText"].filter(k => draft[k] !== null).length;
+      footInfo.textContent = !n ? "אין שינויים" : n === 1 ? "שינוי אחד שעוד לא נשמר" : `${n} שינויים שעוד לא נשמרו`;
+      saveBtn.disabled = !n; resetBtn.disabled = !n;
+    }
+    topicSel.addEventListener("change", () => {
+      draft.topicId = topicSel.value === L.topicId ? null : topicSel.value;
+      const opt = L.topicOptions.find(o => o.id === topicSel.value);
+      if (opt && opt.free) { topicText.focus(); } else { draft.topicText = null; }
+      syncTopic(); syncFoot();
+    });
+    topicText.addEventListener("input", () => {
+      if (topicText.value === topicStart) {
+        draft.topicText = null; draft.topicId = null;
+      } else {
+        draft.topicText = topicText.value;
+        if (freeOpt && L.topicId !== freeOpt.id) { draft.topicId = freeOpt.id; topicSel.value = freeOpt.id; }
+      }
+      syncFoot();
+    });
+
+    // students
+    const list = h("div");
+
+    // Tracking notes (הערות מעקב) of this class: read in the background; every change is shown at once
+    // and sent behind the scenes (undone, with a message, only if סמארט סקול refuses).
+    const trk = { data: null, err: false, q: Promise.resolve() };
+    const paints = [];
+    const pupilOf = s => trk.data && trk.data.pupils.find(p => p.id === s.sid);
+    const noteCount = s => { const p = pupilOf(s); return p ? p.notes.length : 0; };
+    const repaintAll = () => paints.forEach(f => f());
+    api(`/api/notes?url=${encodeURIComponent(url)}`).then(r => { trk.data = r; repaintAll(); })
+      .catch(() => { trk.err = true; repaintAll(); });
+    const heDate = iso => { const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
+    function noteCall(body) { return api("/api/notes", { method: "POST", body: { url, ...body } }); }
+    function noteChange(apply, call, okMsg) {
+      const snap = JSON.stringify(trk.data);
+      apply(); repaintAll();
+      trk.q = trk.q.then(() => call()).then(r => { trk.data = r; repaintAll(); if (okMsg) toast(okMsg); })
+        .catch(err => { trk.data = JSON.parse(snap); repaintAll(); toast("לא נשמר: " + err.message, true); });
+    }
+
+    function openNotes(s) {
+      const pu0 = pupilOf(s);
+      if (!pu0) { toast(trk.err ? "לא הצלחתי לקרוא את הערות המעקב" : "הערות המעקב עוד נטענות", true); return; }
+      const O = trk.data.options;
+      const veil = h("div.nt-veil"), box = h("div.nt-box", { role: "dialog", "aria-label": "הערות מעקב" });
+      veil.append(box); document.body.append(veil);
+      const onKey = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+      function close() { veil.remove(); document.removeEventListener("keydown", onKey, true); const i = paints.indexOf(paintNotes); if (i >= 0) paints.splice(i, 1); }
+      document.addEventListener("keydown", onKey, true);
+      veil.addEventListener("pointerdown", e => { if (e.target === veil) close(); });
+
+      const list2 = h("div.nt-list");
+      const pOf = () => pupilOf(s) || { notes: [], publishable: false };
+      const MAX_FILE = 5 * 1024 * 1024, fopen = new Set(), fdata = new Map();
+      const OK_EXT = new Set("pdf doc docx xls xlsx ppt pptx odt ods txt rtf csv jpg jpeg png gif heic webp".split(" "));
+      const sizeOk = f => { if (!OK_EXT.has((f.name.split(".").pop() || "").toLowerCase())) { toast("סוג הקובץ לא נתמך. אפשר pdf, מסמכי אופיס, תמונות וטקסט", true); return false; } if (f.size > MAX_FILE) { toast("הקובץ גדול מדי. עד 5MB", true); return false; } if (!f.size) { toast("הקובץ ריק", true); return false; } return true; };
+      // the files of one note: a small panel under the card (read when opened)
+      function filesPanel(n) {
+        const st = fdata.get(n.id) || (fdata.set(n.id, { files: null, busy: "", err: "" }).get(n.id));
+        const box2 = h("div.nt-files");
+        const pick = h("input", { type: "file", hidden: true, accept: ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.rtf,.csv,.jpg,.jpeg,.png,.gif,.heic,.webp" });
+        function draw() {
+          const rows = (st.files || []).map(f => h("div.nt-file", null,
+            f.view ? h("a", { href: f.view, target: "_blank", rel: "noopener noreferrer" }, f.name || "קובץ") : h("span", null, f.name || "קובץ"),
+            h("span.muted", null, [f.by, f.date].filter(Boolean).join(" · ")),
+            f.download ? h("a.nt-dl", { href: f.download, target: "_blank", rel: "noopener noreferrer", title: "הורדה" }, icon("download")) : null,
+            h("button.btn.small.danger", { type: "button", disabled: !!st.busy, on: { click: () => del(f) } }, "מחיקה")));
+          put(box2,
+            st.files === null && !st.err ? h("div.muted", null, "טוען קבצים…") : null,
+            st.err ? h("div.nt-ferr", null, st.err) : null,
+            st.files && !st.files.length ? h("div.muted", null, "אין קבצים מצורפים") : null, rows,
+            h("div.nt-fadd", null,
+              h("button.btn.small", { type: "button", disabled: !!st.busy, on: { click: () => pick.click() } }, st.busy || "צירוף קובץ"), pick,
+              h("span.muted", null, "עד 5MB. pdf, אופיס, תמונות")));
+        }
+        // every change repaints the whole list (the panels are rebuilt from `st`), so `busy` is cleared first
+        function sync() { st.busy = ""; n.files = st.files ? st.files.length : n.files; repaintAll(); }
+        async function load() {
+          st.err = ""; draw();
+          try { st.files = (await api(`/api/notes/files?url=${encodeURIComponent(url)}&id=${n.id}`)).files; }
+          catch (e) { st.err = e.message; st.files = st.files || []; }
+          draw();
+        }
+        async function del(f) {
+          if (!confirm(`למחוק את הקובץ "${f.name}"? אי אפשר לשחזר.`)) return;
+          st.busy = "מוחק…"; draw();
+          try { st.files = (await noteCall({ op: "fileDel", id: n.id, box: f.box, name: f.name })).files; st.err = ""; toast("✓ הקובץ נמחק"); }
+          catch (e) { st.err = e.message; }
+          sync();
+        }
+        pick.addEventListener("change", async () => {
+          const f = pick.files[0]; pick.value = "";
+          if (!f || !sizeOk(f)) return;
+          st.busy = "מעלה…"; draw();
+          try { st.files = (await apiUpload(url, n.id, f)).files; st.err = ""; toast("✓ הקובץ צורף"); }
+          catch (e) { st.err = e.message; }
+          sync();
+        });
+        draw(); if (st.files === null) load();
+        return box2;
+      }
+      function noteCard(n) {
+        const pr = (O.priorities.find(p => String(p.id) === String(n.priority)) || {}).label || "";
+        const acts = h("div.nt-acts");
+        if (!n.pending && n.canEdit) acts.append(h("button.btn.small", { type: "button", on: { click: () =>
+          noteChange(() => { n.taken = !n.taken; }, () => noteCall({ op: "set", id: n.id, changes: { taken: !n.taken } }), n.taken ? null : "✓ סומנה כטופלה") } },
+          n.taken ? "בטל סימון טופל" : "סמן כטופל"));
+        if (!n.pending && n.publishable && !n.private) acts.append(h("button.btn.small", { type: "button", on: { click: () =>
+          noteChange(() => { n.public = !n.public; }, () => noteCall({ op: "set", id: n.id, changes: { public: !n.public } })) } },
+          n.public ? "הסר חשיפה להורים" : "חשוף להורים"));
+        if (!n.pending && n.canDelete) acts.append(h("button.btn.small.danger", { type: "button", on: { click: () => {
+          if (!confirm("למחוק את ההערה? אי אפשר לשחזר.")) return;
+          noteChange(() => { const p = pOf(); p.notes = p.notes.filter(x => x.id !== n.id); }, () => noteCall({ op: "delete", id: n.id }), "✓ נמחקה");
+        } } }, "מחיקה"));
+        return h("div.nt-card", { class: n.pending ? "pending" : "" },
+          h("div.nt-text", null, n.text),
+          h("div.nt-meta", null,
+            n.taken ? h("span.nt-tag.done", null, "טופל") : h("span.nt-tag", null, "לא טופל"),
+            pr ? h("span.nt-tag", { class: n.priority >= 2 ? "hi" : "" }, "עדיפות " + pr) : null,
+            n.treatment ? h("span.nt-tag", null, n.treatment) : null,
+            n.public ? h("span.nt-tag.hi", null, "חשוף להורים") : null,
+            n.private ? h("span.nt-tag", null, "פרטית") : null,
+            n.files ? h("span.nt-tag", null, `${n.files} ${n.files === 1 ? "קובץ" : "קבצים"}`) : null),
+          h("div.nt-sub", null, [n.teacher, n.updated].filter(Boolean).join(" · ")),
+          n.pending ? null : h("button.btn.small.nt-fbtn", { type: "button", "aria-expanded": fopen.has(n.id) ? "true" : "false", on: { click: () => {
+            fopen.has(n.id) ? fopen.delete(n.id) : fopen.add(n.id); paintNotes(); } } }, icon("download"), n.files ? `קבצים (${n.files})` : "קבצים"),
+          !n.pending && fopen.has(n.id) ? filesPanel(n) : null,
+          acts.children.length ? acts : null);
+      }
+      function paintNotes() {
+        const ns = pOf().notes;
+        put(list2, ns.length ? ns.map(noteCard) : h("div.nt-empty", null, "אין עדיין הערות מעקב לתלמיד"));
+      }
+      paints.push(paintNotes);
+
+      // new note
+      const text = h("textarea", { placeholder: "מה קרה, ומה נעשה", maxlength: "1500", rows: "3" });
+      const treat = h("select", null, h("option", { value: "0" }, "ללא סוג טיפול"), O.treatments.map(t => h("option", { value: t.id }, t.label)));
+      const prio = h("select", null, O.priorities.map(p => h("option", { value: p.id }, p.label)));
+      const day = h("input", { type: "date", value: todayISO() });
+      const priv = h("input", { type: "checkbox" }), pub = h("input", { type: "checkbox" });
+      let newFile = null;
+      const filePick = h("input", { type: "file", hidden: true, accept: ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.rtf,.csv,.jpg,.jpeg,.png,.gif,.heic,.webp" });
+      const fileName = h("span.muted", null, "");
+      const fileBtn = h("button.btn.small", { type: "button", on: { click: () => filePick.click() } }, icon("download"), "צירוף קובץ");
+      filePick.addEventListener("change", () => {
+        const f = filePick.files[0]; filePick.value = "";
+        if (!f || !sizeOk(f)) return;
+        newFile = f; fileName.textContent = f.name;
+      });
+      const share = [];
+      const shareChips = h("div.chips");
+      const shareSel = h("select", null, h("option", { value: "" }, "שיתוף עם מורה…"), O.teachers.map(t => h("option", { value: t.id }, t.name)));
+      function paintShare() {
+        put(shareChips, share.map(id => h("button.chip.on", { type: "button", title: "הסרה", on: { click: () => { share.splice(share.indexOf(id), 1); paintShare(); } } },
+          (O.teachers.find(t => t.id === id) || {}).name || id)));
+      }
+      shareSel.addEventListener("change", () => { if (shareSel.value && !share.includes(shareSel.value)) { share.push(shareSel.value); paintShare(); } shareSel.value = ""; });
+      priv.addEventListener("change", () => { if (priv.checked) pub.checked = false; pub.disabled = priv.checked; });
+      const saveBtn = h("button.btn.primary", { type: "button", on: { click: () => {
+        const t = text.value.trim();
+        if (!t) { toast("כתוב את תוכן ההערה", true); text.focus(); return; }
+        if (!day.value) { toast("בחר תאריך", true); return; }
+        const draft = { text: t, date: heDate(day.value), hour: 0, minute: 0, treatmentId: treat.value, priority: Number(prio.value),
+          private: priv.checked, public: pub.checked && !priv.checked, teacherIds: share.slice() };
+        const tr = O.treatments.find(x => x.id === treat.value);
+        noteChange(() => { pOf().notes.push({ id: "tmp" + Date.now(), text: t, teacher: "", updated: "נשמרת…", treatment: tr ? tr.label : "",
+          priority: draft.priority, taken: false, files: 0, private: draft.private, public: draft.public, pending: true }); },
+          async () => {
+            const att = newFile;
+            let r = await noteCall({ op: "add", pupil: s.sid, draft });
+            if (att && r.newId) {
+              try { await apiUpload(url, r.newId, att); r = await api(`/api/notes?url=${encodeURIComponent(url)}`); }
+              catch (e) { toast("ההערה נשמרה, אבל הקובץ לא צורף: " + e.message, true); }
+            }
+            return r;
+          }, "✓ ההערה נשמרה בסמארט סקול");
+        toast("ההערה נשמרת…");
+        close();
+      } } }, "שמירת הערה");
+      box.append(
+        h("div.nt-head", null, h("h3", null, "הערות מעקב"), h("span.muted", null, s.name),
+          h("button.icon-btn.close", { type: "button", "aria-label": "סגירה", on: { click: close } }, icon("close"))),
+        h("div.nt-body", null,
+          list2,
+          h("div.nt-new", null,
+            h("h4", null, "הערה חדשה"),
+            h("div.field", null, text),
+            h("div.nt-row", null,
+              h("div.field", null, h("label", null, "סוג טיפול"), treat),
+              h("div.field", null, h("label", null, "עדיפות"), prio),
+              h("div.field", null, h("label", null, "תאריך יעד"), day)),
+            h("div.field", null, shareSel, shareChips),
+            h("div.nt-fadd", null, fileBtn, filePick, fileName),
+            h("div.nt-checks", null,
+              h("label.check", null, priv, " הערה פרטית"),
+              pOf().publishable ? h("label.check", null, pub, " חשיפה להורים ולתלמיד") : null),
+            h("div.nt-foot", null, saveBtn))));
+      paintNotes();
+      setTimeout(() => text.focus(), 50);
+    }
+
+    // One line per student; a tap opens a small picker (a sheet from below on a phone, a window beside the row on a
+    // computer). Choosing an event marks it and closes the picker. The event's own remark, the justification and the
+    // tracking notes live in the same picker.
+    function toggleEv(s, t) {
+      const want = !evOf(s, t.id);
+      const ev = draft.events[s.sid] = draft.events[s.sid] || {};
+      if (want === !!s.events[t.id]) delete ev[t.id]; else ev[t.id] = want;
+      if (!Object.keys(ev).length) delete draft.events[s.sid];
+      if (!want) delete draft.justify[`${s.sid}:${t.id}`];
+      haptic("light"); syncFoot();
+    }
+    // the three events teachers use all the time sit on the student's line as buttons; the rest are behind ⋯
+    const QUICK = [{ label: "איחור", ic: "⏰" }, { label: "חיסור", ic: "✕" }, { label: "הפרעה", ic: "⚡" }];
+    const typeBy = label => L.types.find(t => t.label === label);
+    const isQuick = t => QUICK.some(q => q.label === t.label);
+    function quickTap(s, label) {
+      const t = typeBy(label); if (!t) return;
+      if (!evOf(s, t.id)) {                       // late and absent exclude each other; a disturbance can go with either
+        const other = typeBy(label === "איחור" ? "חיסור" : label === "חיסור" ? "איחור" : "");
+        if (other && evOf(s, other.id)) toggleEv(s, other);
+      }
+      toggleEv(s, t);
+    }
+    function closePicker() {
+      document.querySelectorAll(".pk-scrim, .pk").forEach(e => e.remove());
+      document.querySelectorAll(".stu.open").forEach(r => r.classList.remove("open"));
+    }
+    function openPicker(s, row, repaintRow) {
+      closePicker();
+      row.classList.add("open");
+      const scrim = h("div.pk-scrim", { on: { click: closePicker } });
+      const pk = h("div.pk", { role: "dialog", "aria-label": `אירועים: ${s.name}` });
+      const paintPk = () => {
+        const anyEv = L.types.some(t => evOf(s, t.id));
+        const evs = h("div.pk-evs", null, L.types.map(t => {
+          const on = evOf(s, t.id);
+          return h("button.pk-ev", { type: "button", class: on ? "on" : "", "aria-pressed": on ? "true" : "false",
+            style: on ? `background:${tColor(t.label)}` : "",
+            on: { click: () => { toggleEv(s, t); repaintRow(); closePicker(); } } },
+            h("span.pk-dot", { style: `background:${on ? "#fff" : tColor(t.label)}` }), t.label);
+        }));
+        // justification (late / absent), in the same save
+        const asked = L.types.filter(t => JUSTIFIABLE.has(t.label) && evOf(s, t.id));
+        const just = asked.length ? h("div.pk-just", null, asked.map(t => {
+          const k = `${s.sid}:${t.id}`;
+          if (s.justified && s.justified[t.id] === true && !(s.sid in draft.events && t.id in draft.events[s.sid])) return h("span.just-done", null, icon("check"), `${t.label} מוצדק`);
+          const on = k in draft.justify;
+          return h("div.just-item", null,
+            h("button.chip.just", { type: "button", class: on ? "on" : "", "aria-pressed": on ? "true" : "false", on: { click: () => {
+              if (on) delete draft.justify[k]; else draft.justify[k] = "";
+              haptic("light"); syncFoot(); repaintRow(); paintPk();
+            } } }, `הצדקה ל${t.label}`),
+            on ? h("label.just-note", null, h("span", null, "הערה להצדקה (לא חובה)"),
+              h("input", { type: "text", maxlength: "250", value: draft.justify[k], on: { input: e => { draft.justify[k] = e.target.value; } } })) : null);
+        })) : null;
+        // the event's remark: only with an event (Smart School keeps it only then)
+        const rem = remOf(s) || "";
+        const remBox = anyEv ? h("div.pk-rem", null, h("label", null, "הערה לאירוע (לא חובה)"),
+          h("input", { type: "text", maxlength: "600", value: rem, placeholder: "מה קרה? נשמר עם האירוע בדיווח", on: {
+            input: e => { if (e.target.value === s.remark) delete draft.remarks[s.sid]; else draft.remarks[s.sid] = e.target.value; syncFoot(); repaintRow(); },
+            keydown: e => { if (e.key === "Enter") closePicker(); } } })) : null;
+        const nn = noteCount(s);
+        const track = trk.err ? null : h("button.pk-track", { type: "button", disabled: !trk.data, on: { click: () => { closePicker(); openNotes(s); } } },
+          icon("note"), nn ? `הערות מעקב (${nn})` : "הערת מעקב");
+        pk.replaceChildren(h("div.pk-grab"), h("div.pk-head", null, h("b", null, s.name), h("span", null, title)), evs,
+          ...[track ? h("div.pk-more", null, track) : null].filter(Boolean));   // justification and the remark sit on the student's line
+      };
+      paintPk();
+      document.body.append(scrim, pk);
+      if (matchMedia("(min-width: 761px)").matches) {        // a computer: beside the row, inside the window
+        const r = row.getBoundingClientRect(), hh = pk.offsetHeight, w = pk.offsetWidth;
+        pk.style.top = Math.max(10, Math.min(innerHeight - hh - 10, r.top)) + "px";
+        pk.style.left = Math.max(10, Math.min(innerWidth - w - 10, r.left - w - 10)) + "px";
+      }
+    }
+
+    function studentRow(s, i) {
+      const row = h("div.stu.stu-line");
+      let remOpen = false;
+      function paint() {
+        const changed = (s.sid in draft.events) || (s.sid in draft.remarks);
+        row.classList.toggle("changed", changed);
+        const on = L.types.filter(t => evOf(s, t.id));
+        // under the name: each chosen event, with its justification right beside it (late / absent)
+        const tags = h("div.stu-tags", null, on.map(t => {
+          const k = `${s.sid}:${t.id}`;
+          const done = s.justified && s.justified[t.id] === true && !(s.sid in draft.events && t.id in draft.events[s.sid]);
+          const just = !JUSTIFIABLE.has(t.label) ? null
+            : done ? h("span.stu-just.done", null, "✓ מוצדק")
+            : h("button.stu-just", { type: "button", class: k in draft.justify ? "on" : "", "aria-pressed": k in draft.justify ? "true" : "false",
+                on: { click: e => { e.stopPropagation(); if (k in draft.justify) delete draft.justify[k]; else draft.justify[k] = ""; haptic("light"); syncFoot(); paint(); } } },
+                k in draft.justify ? "✓ הצדקה" : "הצדקה");
+          return h("span.stu-ev", null,
+            isQuick(t) ? null : h("span.stu-tag", { style: `background:${tColor(t.label)}` }, t.label,
+              h("button.stu-tag-x", { type: "button", "aria-label": `ביטול ${t.label}`, on: { click: e => { e.stopPropagation(); toggleEv(s, t); paint(); } } }, "✕")),
+            just);
+        }),
+          on.length && remOf(s) ? h("span.stu-remtxt", null, "📝 " + remOf(s)) : null);
+        // the event's remark, typed right here
+        const remBox = on.length && remOpen ? h("div.stu-rem-in", { on: { click: e => e.stopPropagation() } },
+          h("input", { type: "text", maxlength: "600", enterkeyhint: "done", value: remOf(s) || "", placeholder: "מה קרה? נשמר עם האירוע בדיווח", on: {
+            input: e => { if (e.target.value === s.remark) delete draft.remarks[s.sid]; else draft.remarks[s.sid] = e.target.value; row.classList.toggle("changed", true); syncFoot(); },
+            keydown: e => { if (e.key === "Enter") { remOpen = false; paint(); } } } })) : null;
+        // a justification's own remark
+        const justNotes = !remOpen ? [] : on.filter(t => `${s.sid}:${t.id}` in draft.justify).map(t => { const k = `${s.sid}:${t.id}`;
+          return h("label.just-note", { on: { click: e => e.stopPropagation() } }, h("span", null, `הערה להצדקת ה${t.label} (לא חובה)`),
+            h("input", { type: "text", maxlength: "250", enterkeyhint: "done", value: draft.justify[k], on: { input: e => { draft.justify[k] = e.target.value; },
+              keydown: e => { if (e.key === "Enter") { remOpen = false; paint(); } } } })); });
+        const qbtn = q => { const t = typeBy(q.label); if (!t) return null; const act = evOf(s, t.id);
+          return h("button.stu-q", { type: "button", class: act ? "on" : "", "aria-pressed": act ? "true" : "false", "aria-label": q.label, title: q.label,
+            style: act ? `--qc:${tColor(q.label)}` : "",
+            on: { click: e => { e.stopPropagation(); quickTap(s, q.label); paint(); } } }, q.ic); };
+        const pen = h("button.stu-q.stu-pen", { type: "button", class: remOf(s) ? "has" : "", disabled: !on.length, "aria-label": "הערה לאירוע", title: on.length ? "הערה לאירוע" : "סמן קודם אירוע",
+          on: { click: e => { e.stopPropagation(); remOpen = !remOpen; paint(); if (remOpen) setTimeout(() => row.querySelector(".stu-rem-in input")?.focus(), 30); } } }, "✏️");
+        const more = h("button.stu-more", { type: "button", "aria-haspopup": "dialog", "aria-label": "עוד אירועים", title: "עוד אירועים",
+          class: on.some(t => !isQuick(t)) ? "on" : "", on: { click: e => { e.stopPropagation(); openPicker(s, row, paint); } } }, "⋯");
+        // the icons sit right after the name (a fixed-width name column keeps them one under the other); the remark fields go on their own line below
+        const below = [remBox, ...justNotes].filter(Boolean);
+        row.replaceChildren(h("div.stu-top", null,
+          h("span.stu-num", null, i + 1), h("div.stu-mid", null, h("span.stu-name", null, s.name), tags),
+          h("div.stu-acts", null, ...QUICK.map(qbtn), pen, more)),
+          ...(below.length ? [h("div.stu-below", null, ...below)] : []));
+      }
+      paints.push(paint);
+      paint();
+      return row;
+    }
+    list.append(...L.students.map(studentRow));
+    // key to the icons: one line; on a phone it is dropped unless it fits on a single line
+    const legend = h("div.stu-legend", { "aria-hidden": "true" }, ...[["⏰", "איחור"], ["✕", "חיסור"], ["⚡", "הפרעה"], ["✏️", "הערה"], ["⋯", "עוד"]]
+      .map(([i, t]) => h("span", null, h("b", null, i), " " + t)));
+    list.prepend(legend);
+    requestAnimationFrame(() => { if (legend.scrollWidth > legend.clientWidth + 1) legend.remove(); });
+
+    async function save() {
+      saveBtn.disabled = true; saveBtn.textContent = "שומר…";
+      try {
+        const res = await api("/api/lesson", { method: "POST", body: { url, draft, key: title } });
+        sheetGuard = null;
+        const jm = res.justified && res.justified.missed ? res.justified.missed.length : 0;
+        if (res.missed && res.missed.length) {
+          toast("נשמר, אבל לא נקלטו: " + res.missed.join(", "), true);
+          renderLesson(url, res.lesson, title, sub);  // stay open to show what is missing
+        } else if (jm) {
+          toast(`נשמר, אבל ${jm} הצדקות לא נרשמו. כדאי לבדוק בסמארט סקול`, true);
+          renderLesson(url, res.lesson, title, sub);
+        } else {
+          toast(res.justified && res.justified.done ? `✓ נשמר, ${res.justified.done} הצדקות נרשמו` : "✓ נשמר");
+          closeSheet();
+        }
+        loadWeek();
+      } catch (err) {
+        toast(err.refused ? "לא נשמר: " + err.message : err.message, true);
+        saveBtn.disabled = false; saveBtn.textContent = "שמירה";
+      }
+    }
+
+    const body = h("div", null,
+      freeOpt ? null : h("div.field", null, h("label", null, "נושא השיעור"), topicSel),
+      topicTextField,
+      h("div.students-head", null, h("h3", null, "תלמידים"), h("span.muted", null, `${L.students.length} בכיתה · לחיצה על תלמיד פותחת את האירועים`)),
+      list);
+    openSheet(title, sub, body, [footInfo, resetBtn, saveBtn]);
+    sheetGuard = () => !dirty() || confirm("יש שינויים שלא נשמרו. לסגור בלי לשמור?");
+    syncTopic(); syncFoot();
+  }
+
+  // ── non-frontal hour (פרטני, שהייה, תפקיד…) ─────────────────────────
+  async function openEvent(it, date, hour, title) {
+    const sub = `שעה ${hour} · יום ${dayName(date)} ${dm(date)}`;
+    openSheet(title, sub, loading("פותח את השעה…"));
+    let E;
+    try { E = await api(`/api/event?url=${encodeURIComponent(it.eventUrl)}`); }
+    catch (err) { openSheet(title, sub, h("div.empty-state", null, err.message)); return; }
+    let status = E.status;
+    const seg = h("div.seg");
+    const paintSeg = () => seg.replaceChildren(
+      h("button", { class: status === "1" ? "on" : "", on: { click: () => { status = "1"; paintSeg(); } } }, "התקיים"),
+      h("button", { class: status === "0" ? "on" : "", on: { click: () => { status = "0"; paintSeg(); } } }, "בוטל"));
+    paintSeg();
+    const desc = h("textarea", { value: E.description || "", placeholder: "מה נעשה בשעה" });
+    const subj = h("select", null, h("option", { value: "" }, "— בחר מקצוע —"),
+      E.subjects.map(o => h("option", { value: o.id, selected: o.id === E.subjectId }, o.label)));
+    const saveBtn = h("button.btn.primary", { on: { click: async () => {
+      saveBtn.disabled = true; saveBtn.textContent = "שומר…";
+      try {
+        await api("/api/event", { method: "POST", body: { url: E.url || it.eventUrl, draft: {
+          status: status === E.status ? null : status,
+          description: desc.value === E.description ? null : desc.value,
+          subjectId: subj.value === E.subjectId ? null : subj.value } } });
+        toast("✓ נשמר"); closeSheet(); loadWeek();
+      } catch (err) { toast(err.refused ? "לא נשמר: " + err.message : err.message, true); saveBtn.disabled = false; saveBtn.textContent = "שמירה"; }
+    } } }, "שמירה");
+    openSheet(title, sub, h("div", null,
+      E.typeLabel ? h("div.field", null, h("span.badge", null, E.typeLabel)) : null,
+      h("div.field", null, h("div.label", null, "סטטוס"), seg),
+      h("div.field", null, h("label", null, "נושא / תיאור"), desc),
+      E.subjects.length ? h("div.field", null, h("label", null, "מקצוע"), subj) : null),
+      [h("div.grow"), saveBtn]);
+  }
+
+
+  // ── full timetable (שוטף): by teacher or by class ───────────────────
+  const tt = { weekOf: todayISO(), cache: {}, data: null, mode: "teacher", teacher: "", cls: "", day: null };
+  try {
+    const saved = JSON.parse(localStorage.getItem("tt") || "{}");
+    if (saved.mode && saved.mode !== "admin") tt.mode = saved.mode;
+    if (saved.teacher) tt.teacher = saved.teacher;
+    if (saved.cls) tt.cls = saved.cls;
+  } catch (e) { /* private window: start fresh */ }
+  function ttSave() {
+    if (tt.mode === "admin") return;
+    try { localStorage.setItem("tt", JSON.stringify({ mode: tt.mode, teacher: tt.teacher, cls: tt.cls })); } catch (e) { /* ignore */ }
+  }
+  $("#ttPrevWeek").onclick = () => { tt.weekOf = addDays(tt.weekOf, -7); tt.day = null; loadTT(); };
+  $("#ttNextWeek").onclick = () => { tt.weekOf = addDays(tt.weekOf, 7); tt.day = null; loadTT(); };
+  $("#ttThisWeek").onclick = () => { tt.weekOf = todayISO(); tt.day = null; ttPicker.setValue(todayISO()); loadTT(); };
+  const ttPicker = datePicker({ value: todayISO(), label: "מעבר ל:", onPick: d => { tt.weekOf = d; tt.day = d; loadTT(); } });
+  $("#ttThisWeek").after(ttPicker);
+  document.querySelectorAll("#ttMode button").forEach(b => b.addEventListener("click", () => {
+    tt.mode = b.dataset.mode; ttSave(); renderTT();
+  }));
+  $("#ttAdminTab").addEventListener("click", () => { if (!tt.data) loadTT(); });
+
+  async function loadTT() {
+    const grid = $("#ttGrid");
+    const key = weekStart(tt.weekOf);
+    if (!tt.cache[key]) {
+      grid.replaceChildren(loading("קורא את המערכת משוטף…"));
+      $("#ttWho").replaceChildren();
+      try { tt.cache[key] = await api(`/api/timetable?date=${tt.weekOf}`); }
+      catch (err) { grid.replaceChildren(h("div.empty-state", null, err.message)); return; }
+    }
+    tt.data = tt.cache[key];
+    renderTT();
+  }
+  function weekStart(s) { return addDays(s, -parseISO(s).getDay()); }
+
+  const PRIV_CLASS = { "פרטני": "private", "שהייה": "stay", "גמול": "private" };
+  function ttSlotsAt(date, hour) {
+    const D = tt.data;
+    if (tt.mode === "teacher") {
+      return D.slots.filter(x => x.t === tt.teacher && x.date === date && x.hour === hour);
+    }
+    const mine = D.slots.filter(x => x.date === date && x.hour === hour && x.kind !== "blocked"
+      && (x.classes || []).includes(tt.cls));
+    // A substitute's row is already shown on the absent teacher's lesson.
+    return mine.filter(x => x.kind !== "fill" || !mine.some(y => y.kind === "lesson" && y.absent && y.gid === x.gid));
+  }
+  const tName = id => ((tt.data.teachers.find(t => t.id === id) || {}).name || "");
+
+  function ttSlot(x, date, hour) {
+    const teacherMode = tt.mode === "teacher";
+    let cls = "", title = x.title || "", sub = "";
+    if (x.kind === "blocked") {
+      return h("div.slot.tt-blocked", { title: "לא זמין בשעה זו", "aria-label": `שעה ${hour}: לא זמין` });
+    }
+    if (x.kind === "lesson") { cls = "lesson"; sub = teacherMode ? (x.classes || []).join(", ") : tName(x.t); }
+    if (x.kind === "private") { cls = "k-" + (PRIV_CLASS[x.tag] || "other"); title = x.tag; sub = x.title !== x.tag ? x.title : ""; if (!teacherMode) sub = tName(x.t); }
+    if (x.kind === "fill") { cls = "lesson swap"; sub = teacherMode ? `${(x.classes || []).join(", ")} · במקום ${x.instead}` : `${tName(x.t)} · במקום ${x.instead}`; }
+    let status = null;
+    if (x.absent) {
+      cls += " tt-absent";
+      status = x.cancel ? h("span.tt-st.bad", null, "בוטל")
+        : x.sub ? h("span.tt-st", null, "ממלא: ", x.sub)
+        : x.kind === "lesson" ? h("span.tt-st.bad", null, "נעדר · לא שובץ") : h("span.tt-st", null, "נעדר");
+    }
+    const label = [x.kind === "fill" ? "מילוי מקום" : "", title, sub, x.absent ? "נעדר" : "", x.exam ? "מבחן" : ""].filter(Boolean).join(", ");
+    return h("button.slot", {
+      class: cls, style: x.kind === "lesson" || x.kind === "fill" ? `--subj:${inkOf(title)}` : null,
+      "aria-label": `שעה ${hour}: ${label}`, on: { click: () => ttDetails(x, date, hour) },
+    },
+      h("div.s-title", null, x.kind === "fill" ? swapIcon() : null, title, x.exam ? h("span.tt-exam", null, "מבחן") : null),
+      sub ? h("div.s-sub", null, sub) : null,
+      status);
+  }
+
+  function ttDetails(x, date, hour) {
+    const rows = [];
+    const row = (k, v) => v ? rows.push(h("div.tt-row", null, h("span", null, k), h("b", null, v))) : null;
+    row("מורה", tName(x.t));
+    row("כיתה", (x.classes || []).join(", "));
+    if (x.kind === "private") row("סוג", x.tag);
+    if (x.pupils) row("תלמידים", String(x.pupils));
+    if (x.kind === "fill") row("מילוי מקום במקום", x.instead);
+    if (x.absent) row("מצב", x.cancel ? "השיעור בוטל" : x.sub ? `המורה נעדר, ממלא מקום: ${x.sub}` : "המורה נעדר, עוד לא שובץ ממלא מקום");
+    row("מבחן", x.exam);
+    const jumps = [];
+    if (tt.mode === "class" || x.kind === "fill") {
+      jumps.push(h("button.btn", { on: { click: () => { tt.mode = "teacher"; tt.teacher = x.t; tt.day = date; ttSave(); closeSheet(); renderTT(); } } },
+        `המערכת של ${tName(x.t)}`));
+    }
+    if (x.absent && x.sub) {
+      const sid = (tt.data.teachers.find(t => t.name === x.sub) || {}).id;
+      if (sid) jumps.push(h("button.btn", { on: { click: () => { tt.mode = "teacher"; tt.teacher = sid; tt.day = date; ttSave(); closeSheet(); renderTT(); } } },
+        `המערכת של ${x.sub}`));
+    }
+    for (const c of x.classes || []) {
+      if (tt.mode === "class" && c === tt.cls) continue;
+      jumps.push(h("button.btn", { on: { click: () => { tt.mode = "class"; tt.cls = c; tt.day = date; ttSave(); closeSheet(); renderTT(); } } },
+        `המערכת של כיתה ${c}`));
+    }
+    const title = x.kind === "private" ? x.tag : (x.title || "שיעור");
+    openSheet(title, `${dayName(date)} ${dm(date)} · שעה ${hour}`,
+      h("div", null, h("div.tt-rows", null, rows), jumps.length ? h("div.tt-jumps", null, jumps) : null));
+  }
+
+  /** A search box + every teacher; inline (nothing chosen yet) or in the sheet. */
+  function ttTeacherList(inSheet) {
+    const D = tt.data;
+    const input = h("input.tt-search", { type: "search", placeholder: "חיפוש מורה…", "aria-label": "חיפוש מורה", autocomplete: "off" });
+    const list = h("div.t-list.tt-tlist");
+    const counts = {};
+    D.slots.forEach(x => { if (x.kind === "lesson" || x.kind === "fill") counts[x.t] = (counts[x.t] || 0) + 1; });
+    const draw = () => {
+      const q = input.value.trim();
+      const found = D.teachers.filter(t => !q || q.split(/\s+/).every(w => t.name.includes(w)));
+      list.replaceChildren(...found.map(t => h("button.t-btn", {
+        class: t.id === tt.teacher ? "on" : "",
+        on: { click: () => { tt.teacher = t.id; tt.mode = "teacher"; ttSave(); if (inSheet) closeSheet(); renderTT(); } },
+      }, h("span", null, t.name), counts[t.id] ? h("span.tag", null, `${counts[t.id]} ש׳`) : null)));
+      if (!found.length) list.append(h("div.empty-state", null, "לא נמצא מורה בשם הזה"));
+    };
+    input.addEventListener("input", draw);
+    input.addEventListener("keydown", e => { if (e.key === "Enter") { const b = list.querySelector("button"); if (b) b.click(); } });
+    draw();
+    return { el: h("div.tt-tpick", null, input, list), input };
+  }
+  function ttTeacherPicker() {
+    const p = ttTeacherList(true);
+    openSheet("בחירת מורה", "הקלד חלק מהשם, או בחר מהרשימה", p.el);
+    setTimeout(() => p.input.focus(), 250);
+  }
+
+
+  // ── who is free at a given hour (for finding a substitute) ──────────
+  function nowHour(date) {
+    const D = tt.data, times = D.times || {};
+    if (date !== todayISO() || !Object.keys(times).length) return null;
+    const now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+    const starts = D.hours.map(hr => [hr, times[hr]]).filter(x => x[1])
+      .map(([hr, t]) => [hr, +t.slice(0, 2) * 60 + +t.slice(3)]);
+    const cur = starts.filter(([, m]) => m <= mins).pop();   // the lesson going on now
+    return cur ? cur[0] : (starts[0] || [null])[0];
+  }
+  function freeState(t, date, hour) {
+    const D = tt.data;
+    const day = D.slots.filter(x => x.t === t.id && x.date === date && x.kind !== "blocked");
+    const at = D.slots.filter(x => x.t === t.id && x.date === date && x.hour === hour);
+    if (at.some(x => x.absent)) return { g: "absent", label: "נעדר" };
+    const teach = at.find(x => x.kind === "lesson" || x.kind === "fill");
+    if (teach) return { g: "busy", label: `${teach.kind === "fill" ? "מילוי מקום · " : ""}${teach.title} ${(teach.classes || []).join(", ")}`.trim() };
+    const priv = at.find(x => x.kind === "private");
+    if (priv) return { g: "private", label: priv.tag };
+    if (at.some(x => x.kind === "blocked") || !day.length) return { g: "off", label: "לא בבית הספר" };
+    const hrs = day.map(x => x.hour);
+    if (hour > Math.min(...hrs) && hour < Math.max(...hrs)) return { g: "free", label: "פנוי (חלון)" };
+    return { g: "edge", label: hour < Math.min(...hrs) ? `מתחיל בשעה ${Math.min(...hrs)}` : `סיים בשעה ${Math.max(...hrs)}` };
+  }
+  function renderFree() {
+    const D = tt.data, days = D.days, today = todayISO(), grid = $("#ttGrid");
+    if (!tt.day || !days.some(d => d.date === tt.day)) {
+      tt.day = (days.find(d => d.date === today) || days.find(d => d.date > today) || days[0] || {}).date;
+    }
+    const dayObj = days.find(d => d.date === tt.day) || {};
+    if (!tt.freeHour || tt.freeDay !== tt.day) { tt.freeHour = nowHour(tt.day) || D.hours[0]; tt.freeDay = tt.day; }
+    const times = D.times || {};
+    $("#ttWho").replaceChildren(h("div.tt-hours", { role: "tablist", "aria-label": "שעה" }, D.hours.map(hr => h("button.chip", {
+      class: hr === tt.freeHour ? "on" : "", role: "tab", "aria-selected": hr === tt.freeHour ? "true" : "false",
+      on: { click: () => { tt.freeHour = hr; renderFree(); } },
+    }, `שעה ${hr}`, times[hr] ? h("small", null, " ", times[hr]) : null))));
+    $("#ttDayChips").replaceChildren(...days.map(d => h("button.day-chip", {
+      class: (d.date === tt.day ? "active" : "") + (d.date === today ? " today" : ""),
+      on: { click: () => { tt.day = d.date; renderFree(); } },
+    }, ...dayChipLabel(d.date))));
+    $("#ttDayChips").style.display = "flex";
+    if (dayObj.vacation) { grid.replaceChildren(h("div.tt-inline", null, h("div.empty-state", null, `${dayObj.vacation}: אין לימודים`))); return; }
+    const groups = { free: [], private: [], edge: [], busy: [], absent: [], off: [] };
+    for (const t of D.teachers) { const st = freeState(t, tt.day, tt.freeHour); groups[st.g].push({ t, st }); }
+    const TITLES = {
+      free: ["פנויים", "יש להם שיעורים לפני ואחרי השעה הזאת"],
+      private: ["בפרטני, שהייה או תפקיד", "אפשר לבקש מהם למלא מקום"],
+      edge: ["פנויים, מחוץ לשעות שלהם היום", "לפני תחילת או אחרי סוף היום שלהם"],
+      busy: ["מלמדים", ""], absent: ["נעדרים", ""], off: ["לא בבית הספר בשעה הזאת", ""],
+    };
+    const order = ["free", "private", "edge", "busy", "absent", "off"];
+    const body = order.filter(g => groups[g].length).map(g => {
+      const list = groups[g].sort((a, b) => (b.t.available - a.t.available) || a.t.name.localeCompare(b.t.name, "he"));
+      const open = ["free", "private", "edge"].includes(g);
+      return h("details.tt-free", { open: open ? "" : null, class: "g-" + g },
+        h("summary", null, h("b", null, TITLES[g][0]), h("span.tt-count", null, list.length), TITLES[g][1] ? h("span.muted", null, TITLES[g][1]) : null),
+        h("div.t-list", null, list.map(({ t, st }) => h("button.t-btn", {
+          title: "למערכת של המורה",
+          on: { click: () => { tt.mode = "teacher"; tt.teacher = t.id; ttSave(); renderTT(); } },
+        }, h("span", null, t.name, !t.available && open ? h("small.muted", null, " · לא מסומן למילוי") : null),
+          h("span.tag", { class: { free: "free", private: "private", edge: "free", absent: "absent" }[g] || "" }, st.label)))));
+    });
+    grid.replaceChildren(h("div.tt-inline.tt-freewrap", null,
+      h("div.tt-freehead", null, `${dayName(tt.day)} ${dm(tt.day)} · שעה ${tt.freeHour}${times[tt.freeHour] ? " · " + times[tt.freeHour] : ""}`),
+      body));
+  }
+
+  function renderTT() {
+    const adm = tt.mode === "admin", box = $("#ttAdmin");
+    $("#view-tt").classList.toggle("adm", adm);
+    box.classList.toggle("hidden", !adm);
+    document.querySelectorAll("#ttMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === tt.mode));
+    if (adm) {                                           // management of the school calendar, right in the timetable
+      if (!box.dataset.on) { box.dataset.on = "1"; DutyUI.calendar(box, calApi(), loadSchoolCal); }
+      return;
+    }
+    box.dataset.on = "";
+    const D = tt.data;
+    if (!D) return;
+    const days = D.days, today = todayISO(), grid = $("#ttGrid");
+    $("#ttWeekLabel").textContent = days.length ? `${dm(days[0].date)} עד ${dm(days[days.length - 1].date)}` : "";
+    $("#ttLegend").classList.toggle("hidden", tt.mode === "free");
+    if (tt.mode === "free") { renderFree(); return; }
+    $("#ttDayChips").style.display = "";
+    if (tt.mode === "teacher" && !D.teachers.some(t => t.id === tt.teacher)) tt.teacher = "";
+    if (tt.mode === "class" && !D.classes.some(c => c.label === tt.cls)) tt.cls = D.classes.length ? D.classes[0].label : "";
+
+    // who: the teacher (with prev/next) or the class chips
+    const who = $("#ttWho");
+    if (tt.mode === "teacher") {
+      const i = D.teachers.findIndex(t => t.id === tt.teacher);
+      const step = n => { const t = D.teachers[(i + n + D.teachers.length) % D.teachers.length]; tt.teacher = t.id; ttSave(); renderTT(); };
+      if (i < 0) {
+        who.replaceChildren(h("h2.tt-ask", null, "של איזה מורה להציג את המערכת?"));
+        const p = ttTeacherList(false);
+        grid.replaceChildren(h("div.tt-inline", null, p.el));
+        $("#ttDayChips").replaceChildren();
+        return;
+      }
+      const mine = D.slots.filter(x => x.t === tt.teacher);
+      const n = k => mine.filter(x => x.kind === k).length;
+      const absent = new Set(mine.filter(x => x.absent).map(x => x.date)).size;
+      who.replaceChildren(
+        h("button.icon-btn", { "aria-label": "המורה הקודם", title: "המורה הקודם", on: { click: () => step(-1) } }, h("span", { "aria-hidden": "true" }, "›")),
+        h("button.tt-name", { on: { click: ttTeacherPicker }, "aria-label": "החלפת מורה" },
+          h("span", null, D.teachers[i].name), h("span.tt-chev", { "aria-hidden": "true" }, "▾")),
+        h("button.icon-btn", { "aria-label": "המורה הבא", title: "המורה הבא", on: { click: () => step(1) } }, h("span", { "aria-hidden": "true" }, "‹")),
+        h("div.tt-stats", null,
+          h("span", null, h("b", null, n("lesson")), " שיעורים"),
+          n("private") ? h("span", null, h("b", null, n("private")), " פרטני ושהייה") : null,
+          n("fill") ? h("span", null, h("b", null, n("fill")), " מילוי מקום") : null,
+          absent ? h("span.bad", null, h("b", null, absent), absent === 1 ? " יום היעדרות" : " ימי היעדרות") : null));
+    } else {
+      const layers = [];
+      D.classes.forEach(c => { if (!layers.includes(c.layer)) layers.push(c.layer); });
+      who.replaceChildren(h("div.tt-classes", { role: "tablist", "aria-label": "כיתה" }, D.classes.map(c => h("button.chip", {
+        class: c.label === tt.cls ? "on" : "", role: "tab", "aria-selected": c.label === tt.cls ? "true" : "false",
+        on: { click: () => { tt.cls = c.label; ttSave(); renderTT(); } },
+      }, c.label))));
+    }
+
+    if (!tt.day || !days.some(d => d.date === tt.day)) {
+      tt.day = (days.find(d => d.date === today) || days.find(d => d.date > today) || days[0] || {}).date;
+    }
+    $("#ttDayChips").replaceChildren(...days.map(d => h("button.day-chip", {
+      class: (d.date === tt.day ? "active" : "") + (d.date === today ? " today" : ""),
+      on: { click: () => { tt.day = d.date; renderTT(); } },
+    }, ...dayChipLabel(d.date))));
+    requestAnimationFrame(() => {  // center the chosen day without scrolling the page
+      const c = $("#ttDayChips"), a = $("#ttDayChips .active");
+      if (a) c.scrollLeft = a.offsetLeft - c.clientWidth / 2 + a.offsetWidth / 2;
+    });
+
+    // rows: from the first to the last hour that has anything this week
+    const used = D.hours.filter(hr => days.some(d => ttSlotsAt(d.date, hr).some(x => x.kind !== "blocked")));
+    const hours = used.length ? D.hours.filter(hr => hr >= used[0] && hr <= used[used.length - 1]) : [];
+    grid.style.setProperty("--days", days.length);
+    const kids = [h("div")];
+    for (const d of days) {
+      const hp = hebParts(parseISO(d.date));
+      kids.push(h("div.g-head", { class: (d.date === today ? "today" : "") + (d.date === tt.day ? " sel" : "") },
+        h("span.gh-day", null, dayName(d.date)),
+        h("span.gh-num", null, hp ? hp.day : parseISO(d.date).getDate()),
+        h("span.gh-heb", null, hp ? `${hp.month} · ${dm(d.date)}` : dm(d.date))));
+    }
+    if (!hours.length) {
+      grid.replaceChildren(...kids, h("div.empty-state", null, tt.mode === "teacher" ? "אין שיעורים למורה הזה בשבוע הזה" : "אין שיעורים לכיתה הזאת בשבוע הזה"));
+      return;
+    }
+    hours.forEach((hr, ri) => {
+      kids.push(h("div.g-hour", null, hr));
+      for (const d of days) {
+        const cell = h("div.g-cell", { class: (d.date === today ? "today" : "") + (d.date === tt.day ? " sel" : "") });
+        if (d.vacation) {
+          cell.append(ri === 0 ? h("div.slot.tt-vac", null, h("div.s-title", null, d.vacation), h("div.s-sub", null, "אין לימודים")) : h("div.tt-vac-fill"));
+        } else {
+          const items = ttSlotsAt(d.date, hr);
+          if (!items.length) cell.append(h("div.empty-slot"));
+          for (const x of items) cell.append(ttSlot(x, d.date, hr));
+        }
+        kids.push(cell);
+      }
+    });
+    grid.replaceChildren(...kids);
+  }
+
+  // ── absences ────────────────────────────────────────────────────────
+  async function meta() {
+    if (!state.meta) state.meta = await api("/api/teachers");
+    return state.meta;
+  }
+  function schoolDays(n) {
+    const out = []; let d = todayISO();
+    while (out.length < n) { if (parseISO(d).getDay() !== 6) out.push(d); d = addDays(d, 1); }
+    return out;
+  }
+  function hoursLabel(a) {
+    if (a.fromHour === 1 && a.toHour === 10) return "יום מלא";
+    return a.fromHour === a.toHour ? `שעה ${a.fromHour}` : `שעות ${a.fromHour}–${a.toHour}`;
+  }
+  // ── the absences: yesterday / today / tomorrow / week / month / from–to, with the filters of a vice principal ──
+  const ab = { mode: "day", from: todayISO(), to: todayISO(), teacher: "", reason: "", noNote: false, noSub: false, group: "day", rows: [], more: false };
+  const startOfWeek = d => addDays(d, -parseISO(d).getDay());                       // Sunday
+  const monthEdges = d => { const x = parseISO(d); return [iso(new Date(x.getFullYear(), x.getMonth(), 1)), iso(new Date(x.getFullYear(), x.getMonth() + 1, 0))]; };
+  function absGo(mode, anchor) {
+    const d = anchor || todayISO();
+    ab.mode = mode;
+    if (mode === "week") { ab.from = startOfWeek(d); ab.to = addDays(ab.from, 5); }
+    else if (mode === "month") [ab.from, ab.to] = monthEdges(d);
+    else ab.from = ab.to = d;
+    state.absDate = ab.from;
+    loadAbsences();
+  }
+  function absStep(dir) {
+    if (ab.mode === "week") absGo("week", addDays(ab.from, 7 * dir));
+    else if (ab.mode === "month") { const x = parseISO(ab.from); absGo("month", iso(new Date(x.getFullYear(), x.getMonth() + dir, 1))); }
+    else if (ab.mode === "range") {
+      const span = Math.round((parseISO(ab.to) - parseISO(ab.from)) / 86400e3) + 1;
+      ab.from = addDays(ab.from, span * dir); ab.to = addDays(ab.to, span * dir); loadAbsences();
+    } else { let d = addDays(ab.from, dir); if (parseISO(d).getDay() === 6) d = addDays(d, dir); absGo("day", d); }
+  }
+  const fromPick = datePicker({ value: ab.from, label: "מ־", allowSat: true, onPick: d => { ab.mode = "range"; ab.from = d; if (ab.to < d) ab.to = d; state.absDate = d; loadAbsences(); } });
+  const toPick = datePicker({ value: ab.to, label: "עד ", allowSat: true, onPick: d => { ab.mode = "range"; ab.to = d; if (ab.from > d) ab.from = d; loadAbsences(); } });
+  $("#newAbsence").onclick = () => openNewAbsence();
+  $("#absMore").onclick = () => { ab.more = !ab.more; paintMore(); };
+  /** The panel behind "עוד": the free date range, teacher, reason, order and the reports. */
+  function paintMore() {
+    $("#absPanel").classList.toggle("open", ab.more);
+    const b = $("#absMore"), n = [ab.teacher, ab.reason, ab.group !== "day", ab.mode === "range"].filter(Boolean).length;
+    b.setAttribute("aria-expanded", String(ab.more)); b.classList.toggle("open", ab.more);
+    put(b, h("span", null, ab.more ? "פחות" : "עוד"), n && !ab.more ? h("span.count", null, n) : null, icon("down"));
+  }
+
+  function absTitle() {
+    const d = parseISO(ab.from), hp = hebParts(d);
+    if (ab.mode === "day") {
+      return hp
+        ? [h("span.wt-main", null, `${dayName(ab.from)}, `, h("span.wt-days", null, hp.day), ` ב${hp.month}`),
+           h("span.wt-heb", null, `${d.getDate()} ב${MONTHS[d.getMonth()]} ${d.getFullYear()}`)]
+        : [h("span.wt-main", null, `${dayName(ab.from)}, `, h("span.wt-days", null, `${d.getDate()} ב${MONTHS[d.getMonth()]}`))];
+    }
+    if (ab.mode === "month") return [h("span.wt-main", null, `${MONTHS[d.getMonth()]} `, h("span.wt-days", null, d.getFullYear()))];
+    return [h("span.wt-main", null, ab.mode === "week" ? "שבוע " : "", h("span.wt-days", null, `${dm(ab.from)} – ${dm(ab.to)}`))];
+  }
+
+  async function loadAbsences() {
+    const t = todayISO();
+    fromPick.setValue(ab.from); toPick.setValue(ab.to);
+    put($("#absTitle"), absTitle());
+    const chip = (label, on, fn) => h("button.day-chip", { type: "button", class: on ? "active" : "", on: { click: fn } }, label);
+    put($("#absDates"),
+      chip("אתמול", ab.mode === "day" && ab.from === addDays(t, -1), () => absGo("day", addDays(t, -1))),
+      chip("היום", ab.mode === "day" && ab.from === t, () => absGo("day", t)),
+      chip("מחר", ab.mode === "day" && ab.from === addDays(t, 1), () => absGo("day", addDays(t, 1))),
+      chip("השבוע", ab.mode === "week" && ab.from === startOfWeek(t), () => absGo("week", t)),
+      chip("החודש", ab.mode === "month" && ab.from.slice(0, 7) === t.slice(0, 7), () => absGo("month", t)));
+    put($("#absRange"),
+      h("button.icon-btn", { type: "button", "aria-label": "הקודם", title: "הקודם", on: { click: () => absStep(-1) } }, icon("prev")),
+      fromPick, toPick,
+      h("button.icon-btn", { type: "button", "aria-label": "הבא", title: "הבא", on: { click: () => absStep(1) } }, icon("next")));
+    paintMore();
+    const list = $("#absList"), key = `${ab.from}|${ab.to}`;
+    const hit = absCache.get(key);
+    if (hit && Date.now() - hit.t < 30000) { ab.rows = hit.days; paintAbsences(); return; }
+    put(list, loading(ab.mode === "month" || ab.mode === "range" ? "קורא משוטף… טווח ארוך לוקח כמה שניות" : "קורא משוטף…"));
+    put($("#absStats")); put($("#absQuick"));
+    try {
+      const r = await api(`/api/absences/range?from=${ab.from}&to=${ab.to}`);
+      if (key !== `${ab.from}|${ab.to}`) return;               // the dates changed meanwhile
+      absCache.set(key, { t: Date.now(), days: r.days });
+      ab.rows = r.days; paintAbsences();
+    } catch (err) { put(list, h("div.empty-state", null, err.message)); }
+  }
+
+  /** One absence on one day: who, what, how much is covered, and what can be done. */
+  /** "You were assigned": one message for all the hours this teacher covers for the same absence and class. */
+  async function sendAssignedMessage(a, date, name, hour) {
+    toast("⏳ מכין את ההודעה…");
+    try {
+      const { hours } = await api(`/api/absences/${a.id}/hours?date=${date}`);
+      const mine = hours.find(z => String(z.hour) === String(hour)), cls = ContactUI.cls(mine && mine.lesson);
+      const same = hours.filter(z => z.substitute === name && ContactUI.cls(z.lesson) === cls).map(z => z.hour);
+      await ContactUI.send("after", name, { date, hours: same.length ? same : [hour], cls, absent: a.teacher });
+    } catch (err) { toast(err.message, true); }
+  }
+  /** One assigned hour on the card: replace the substitute or cancel the assignment, right from the card. */
+  async function editHour(btn, a, date, hh) {
+    openAbsMenu(btn, [
+      ["החלפת מחליף", "pencil", async () => {
+        toast("⏳ בודק מי פנוי…");
+        try { const { hours } = await api(`/api/absences/${a.id}/hours?date=${date}`); const hr = hours.find(z => String(z.hour) === String(hh.hour));
+          if (hr) openReplace(a, date, hr); else toast("השעה לא נמצאה", true); } catch (err) { toast(err.message, true); }
+      }],
+      ...(window.ContactUI && ContactUI.channel(hh.sub) ? [["הודעת שיבוץ למחליף", "chat", () => sendAssignedMessage(a, date, hh.sub, hh.hour)]] : []),
+      ["ביטול השיבוץ", "trash", () => removeSub(a, date, { hour: hh.hour, substitute: hh.sub }, btn), true],
+    ]);
+  }
+  /** The less common actions of an absence (edit, delete) in a small menu, away from the main buttons. */
+  function openAbsMenu(btn, items) {
+    document.querySelectorAll(".abs-menu").forEach(m => m.remove());
+    const menu = h("div.abs-menu", { role: "menu" }, items.map(([label, ic, fn, danger]) =>
+      h("button", { type: "button", role: "menuitem", class: danger ? "danger" : "", on: { click: () => { close(); fn(); } } }, icon(ic), label)));
+    const close = () => { menu.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc, true); };
+    const away = e => { if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); };
+    const esc = e => { if (e.key === "Escape") close(); };
+    document.body.append(menu);
+    const r = btn.getBoundingClientRect();
+    menu.style.top = `${Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8)}px`;
+    menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
+    document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc, true);
+    menu.querySelector("button").focus();
+  }
+  function absRow(x, showDate) {
+    const a = { id: x.id, teacher: x.teacher, fromHour: x.fromHour, toHour: x.toHour, reason: x.reason, note: x.note };
+    const total = x.lessons || 0, filled = x.filled || 0, left = total - filled, hp = hebParts(parseISO(x.date));
+    return h("article.card.slip.abs", null,
+      showDate ? h("div.abs-date", null, `${dayName(x.date)} ${dm(x.date)}${hp ? ` · ${hp.day} ב${hp.month}` : ""}`) : null,
+      h("div.abs-head", null, h("h3", null, x.teacher), noteBadge(x),
+        h("button.icon-btn.more", { type: "button", "aria-label": "עוד פעולות", "aria-haspopup": "menu", title: "עוד פעולות",
+          on: { click: e => openAbsMenu(e.currentTarget, [["עריכה", "pencil", () => openEdit(a, x.date)], ["מחיקה", "trash", () => removeAbsence(a, x.date), true]]) } }, icon("more"))),
+      h("div.meta", null, h("span", null, hoursLabel(a)), h("span", null, x.reason)),
+      x.note ? h("div.abs-note", null, x.note) : null,
+      total ? h("div.subs", null,
+        h("div.subs-bar", { role: "img", "aria-label": `${filled} מתוך ${total} שיעורים משובצים` }, h("span", { style: `width:${Math.round(100 * filled / total)}%` })),
+        h("div.subs-text", { class: left ? "miss" : "ok" }, left ? `חסרים ${left} מחליפים` : [icon("check"), "כל השיעורים משובצים"], h("small", null, `${filled}/${total}`)))
+        : h("div.subs-text.muted", null, "אין שיעורים עם כיתה"),
+      (x.hours && x.hours.length) ? h("div.subs-list", null, x.hours.map(hh => h("button.sub-row", { type: "button", class: hh.sub ? "" : "none",
+        "aria-label": hh.sub ? `שעה ${hh.hour}: ${hh.sub}. עריכה` : `שעה ${hh.hour}: ללא מחליף. שיבוץ`,
+        on: { click: e => hh.sub ? editHour(e.currentTarget, a, x.date, hh) : openSubs(a, x.date) } },
+        h("span.sr-h", null, `שעה ${hh.hour}`), h("span.sr-n", null, hh.sub || "ללא מחליף"),
+        h("span.sr-e", null, icon(hh.sub ? "pencil" : "plus"), hh.sub ? "עריכה" : "שיבוץ")))) : null,
+      h("div.actions.abs-actions", null,
+        left ? h("button.btn.primary.grow", { type: "button", on: { click: () => openSubs(a, x.date) } }, "שיבוץ מחליפים") : null,
+        h("button.btn", { type: "button", class: left ? "" : "grow", on: { click: () => openSummary(a, x.date) } }, left ? "סיכום" : "עריכת שיבוצים"),
+        x.sickNote === undefined ? null : h("button.btn", { type: "button", on: { click: () => attachSickNote(x) } }, x.sickNote ? "קובץ נוסף" : "צירוף אישור"),
+        null));
+  }
+
+  function paintAbsences() {
+    const all = ab.rows || [];
+    const teachers = [...new Set(all.map(x => x.teacher))].sort((p, q) => p.localeCompare(q, "he"));
+    const reasons = [...new Set(all.map(x => x.reason).filter(Boolean))];
+    if (ab.teacher && !teachers.includes(ab.teacher)) ab.teacher = "";
+    if (ab.reason && !reasons.includes(ab.reason)) ab.reason = "";
+    const rows = all.filter(x => (!ab.teacher || x.teacher === ab.teacher) && (!ab.reason || x.reason === ab.reason)
+      && (!ab.noNote || x.sickNote === false) && (!ab.noSub || (x.lessons || 0) > (x.filled || 0)));
+    const missNote = all.filter(x => x.sickNote === false).length, missSub = all.filter(x => (x.lessons || 0) > (x.filled || 0)).length;
+    const again = () => paintAbsences();
+    const toggle = (label, n, key) => h("button.chip", { type: "button", "aria-pressed": String(!!ab[key]), class: (ab[key] ? "on " : "") + (n ? "warnc" : ""),
+      on: { click: () => { ab[key] = !ab[key]; again(); } } }, label, h("b", null, n));
+    const sel = (label, key, opts) => h("label.fsel", null, h("span", null, label),
+      h("select", { on: { change: e => { ab[key] = e.target.value; paintMore(); again(); } } }, opts.map(([v, t]) => h("option", { value: v, selected: ab[key] === v }, t))));
+    put($("#absQuick"), toggle("חסר אישור מחלה", missNote, "noNote"), toggle("חסרים מחליפים", missSub, "noSub"));
+    put($("#absFields"),
+      sel("מורה", "teacher", [["", "כל המורים"], ...teachers.map(t => [t, t])]),
+      reasons.length > 1 ? sel("סיבה", "reason", [["", "כל הסיבות"], ...reasons.map(t => [t, t])]) : null,
+      sel("מיון", "group", [["day", "לפי יום"], ["teacher", "לפי מורה"]]));
+    paintMore();
+    const lessons = rows.reduce((n, x) => n + (x.lessons || 0), 0), filled = rows.reduce((n, x) => n + (x.filled || 0), 0);
+    put($("#absStats"), rows.length ? h("div.muted", null,
+      `${rows.length} ${rows.length === 1 ? "היעדרות" : "היעדרויות"} · ${lessons} שיעורים · ${lessons - filled} בלי מחליף`) : null);
+    const list = $("#absList");
+    if (!rows.length) {
+      put(list, h("div.empty-state", null, all.length ? "אין היעדרויות שמתאימות לסינון" : "אין היעדרויות בטווח הזה"));
+      return;
+    }
+    const groups = new Map();
+    const sorted = rows.slice().sort((p, q) => p.date.localeCompare(q.date) || p.teacher.localeCompare(q.teacher, "he"));
+    const byTeacher = ab.group === "teacher";
+    sorted.forEach(x => { const k = byTeacher ? x.teacher : x.date; (groups.get(k) || groups.set(k, []).get(k)).push(x); });
+    const order = [...groups.keys()];
+    if (byTeacher) order.sort((p, q) => groups.get(q).length - groups.get(p).length || p.localeCompare(q, "he"));
+    const single = ab.mode === "day";
+    put(list, order.flatMap(k => {
+      const g = groups.get(k);
+      const head = single && !byTeacher ? null : h("h2.abs-group", null,
+        byTeacher ? k : `${dayName(k)} ${dm(k)}`,
+        h("span.count", null, byTeacher
+          ? `${g.length} ${g.length === 1 ? "יום" : "ימים"} · ${g.reduce((n, x) => n + ((x.lessons || 0) - (x.filled || 0)), 0)} בלי מחליף`
+          : `${g.length}`));
+      return [head, ...g.map(x => absRow(x, byTeacher))];
+    }));
+  }
+
+  // Sick absences: was a sick note attached in the teachers' page?
+  function noteBadge(a) {
+    if (a.sickNote === true) return h("span.note-badge.ok", null, "✓ אישור מחלה");
+    if (a.sickNote === false) return h("span.note-badge.miss", null, "חסר אישור");
+    return null;
+  }
+
+  /** The office attaches a sick note to a teacher's absence: the file goes to the teachers' folder in Drive, through the bot. */
+  function attachSickNote(x) {
+    const inp = h("input", { type: "file", accept: "image/*,application/pdf", hidden: true });
+    document.body.append(inp);
+    inp.addEventListener("change", async () => {
+      const f = inp.files[0]; inp.remove();
+      if (!f) return;
+      const mime = f.type || (/\.pdf$/i.test(f.name) ? "application/pdf" : "");
+      if (!["application/pdf", "image/jpeg", "image/png", "image/heic", "image/heif", "image/webp"].includes(mime)) { toast("אפשר לצרף תמונה או קובץ PDF", true); return; }
+      if (f.size > 7 * 1024 * 1024) { toast("הקובץ גדול מדי (עד 7MB)", true); return; }
+      toast("מעלה את האישור…");
+      try {
+        const headers = { "Content-Type": "application/octet-stream", "X-Teacher": encodeURIComponent(x.teacher), "X-Absence": String(x.id), "X-Mime": mime };
+        if (tg) headers["X-Tg-Init-Data"] = tg.initData;
+        const res = await fetch("/api/sicknote", { method: "POST", headers, credentials: "same-origin", body: f });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) { showLogin(); throw new Error("צריך להתחבר"); }
+        if (!res.ok) throw new Error(data.error || `שגיאה (${res.status})`);
+        absCache.clear(); toast("✓ האישור צורף"); loadAbsences();
+      } catch (err) { toast(err.message, true); }
+    });
+    inp.click();
+  }
+
+  function hourSelect(v) { return h("select", null, Array.from({ length: 10 }, (_, i) => h("option", { value: i + 1, selected: i + 1 === v }, i + 1))); }
+  function reasonSelect(m, selectedId, selectedName) {
+    const seen = new Set();
+    return h("select", null, Object.entries(m.reasons).filter(([, n]) => !seen.has(n) && seen.add(n))
+      .map(([id, n]) => h("option", { value: id, selected: selectedId ? String(selectedId) === id : n === selectedName }, n)));
+  }
+
+  async function openNewAbsence() {
+    openSheet("היעדרות חדשה", "תישמר בשוטף", loading());
+    let m;
+    try { m = await meta(); } catch (err) { openSheet("היעדרות חדשה", "", h("div.empty-state", null, err.message)); return; }
+    const teacher = h("select", null, h("option", { value: "" }, "— בחר מורה —"), m.teachers.map(t => h("option", { value: t.id }, t.name)));
+    let fromV = state.absDate, toV = state.absDate;
+    const to = datePicker({ value: toV, onPick: d => { toV = d; } });
+    const from = datePicker({ value: fromV, onPick: d => { fromV = d; if (toV < d) { toV = d; to.setValue(d); } } });
+    let full = true;
+    const fh = hourSelect(1), th = hourSelect(10);
+    const hoursRow = h("div.row2.hidden", null, h("div.field", null, h("label", null, "משעה"), fh), h("div.field", null, h("label", null, "עד שעה"), th));
+    const scope = h("div.seg");
+    const paintScope = () => {
+      scope.replaceChildren(
+        h("button", { class: full ? "on" : "", on: { click: () => { full = true; paintScope(); } } }, "יום מלא"),
+        h("button", { class: full ? "" : "on", on: { click: () => { full = false; paintScope(); } } }, "חלק מהיום"));
+      hoursRow.classList.toggle("hidden", full);
+    };
+    paintScope();
+    const reason = reasonSelect(m, null, "מחלה");
+    const note = h("input", { type: "text", placeholder: "לא חובה" });
+    const saveBtn = h("button.btn.primary", { on: { click: async () => {
+      if (!teacher.value) { toast("בחר מורה", true); return; }
+      if (toV < fromV) { toast("\"עד תאריך\" מוקדם מ\"מתאריך\"", true); return; }
+      const body = {
+        teacherId: teacher.value, from: fromV, to: toV,
+        fromHour: full ? 1 : +fh.value, toHour: full ? 10 : +th.value,
+        reasonId: reason.value, note: note.value, approve: false,
+      };
+      saveBtn.disabled = true; saveBtn.textContent = "שומר…";
+      try {
+        const res = await api("/api/absences", { method: "POST", body });
+        toast(res.saved.length ? "✓ ההיעדרות נשמרה" : "נשלח לשוטף, כדאי לבדוק שם", !res.saved.length);
+        closeSheet(); absGo("day", body.from);
+        if (res.saved.length) openSubs(res.saved[0], body.from);
+      } catch (err) { toast(err.message, true); saveBtn.disabled = false; saveBtn.textContent = "שמירה"; }
+    } } }, "שמירה");
+    openSheet("היעדרות חדשה", "תישמר בשוטף", h("div", null,
+      h("div.field", null, h("label", null, "מורה"), teacher),
+      h("div.row2", null, h("div.field", null, h("div.label", null, "מתאריך"), from), h("div.field", null, h("div.label", null, "עד תאריך"), to)),
+      h("div.field", null, h("div.label", null, "היקף"), scope),
+      hoursRow,
+      h("div.field", null, h("label", null, "סיבה"), reason),
+      h("div.field", null, h("label", null, "הערה"), note)),
+      [h("div.grow"), saveBtn]);
+  }
+
+  async function openEdit(a, date = state.absDate) {
+    openSheet(`עריכה · ${a.teacher}`, `${dayName(date)} ${dm(date)}`, loading());
+    let full, m;
+    try { [full, m] = await Promise.all([api(`/api/absences/${a.id}?date=${date}`), meta()]); }
+    catch (err) { openSheet("עריכה", "", h("div.empty-state", null, err.message)); return; }
+    if (full.multiDay) {
+      openSheet(`עריכה · ${a.teacher}`, "היעדרות של כמה ימים", h("p", null,
+        "היעדרות של כמה ימים אפשר רק למחוק כאן. לשינוי שעות או תאריכים, ערוך בשוטף עצמו."),
+        [h("div.grow"), h("button.btn.danger.solid", { on: { click: () => removeAbsence(a, date) } }, "מחיקה")]);
+      return;
+    }
+    const fh = hourSelect(full.fromHour), th = hourSelect(full.toHour);
+    const reason = reasonSelect(m, full.reasonID);
+    const note = h("input", { type: "text", value: full.note || "" });
+    const saveBtn = h("button.btn.primary", { on: { click: async () => {
+      const body = { fromHour: +fh.value, toHour: +th.value, reasonID: +reason.value, note: note.value };
+      if (body.fromHour > body.toHour) { toast("\"משעה\" גדולה מ\"עד שעה\"", true); return; }
+      saveBtn.disabled = true;
+      try { await api(`/api/absences/${a.id}?date=${date}`, { method: "POST", body }); toast("✓ עודכן"); closeSheet(); loadAbsences(); }
+      catch (err) { toast(err.message, true); saveBtn.disabled = false; }
+    } } }, "שמירה");
+    openSheet(`עריכה · ${a.teacher}`, `${dayName(date)} ${dm(date)}`, h("div", null,
+      h("div.row2", null, h("div.field", null, h("label", null, "משעה"), fh), h("div.field", null, h("label", null, "עד שעה"), th)),
+      h("div.field", null, h("label", null, "סיבה"), reason),
+      h("div.field", null, h("label", null, "הערה"), note)),
+      [h("div.grow"), h("button.btn.danger", { on: { click: () => removeAbsence(a, date) } }, "מחיקה"), saveBtn]);
+  }
+
+  function removeAbsence(a, date = state.absDate) {
+    const never = h("input", { type: "checkbox", id: "absNever" });
+    const go = h("button.btn.danger.solid", null, "מחיקה");
+    go.addEventListener("click", async () => {
+      go.disabled = true; go.textContent = "מוחק…";
+      try {
+        const res = await api(`/api/absences/${a.id}?date=${date}`, { method: "DELETE" });
+        if (!res.gone) { toast("נשלחה מחיקה, אבל היא עדיין מופיעה. כדאי לבדוק בשוטף", true); }
+        else if (never.checked) {
+          try { await api("/api/reports/hide", { method: "POST", body: { absenceId: a.id } }); toast("✓ ההיעדרות נמחקה, וגם הוסרה מהדף של המורה"); }
+          catch (err) { toast("ההיעדרות נמחקה, אבל ההסרה מהדף של המורה נכשלה: " + err.message, true); }
+        } else { toast("✓ ההיעדרות נמחקה"); }
+        closeSheet(); loadAbsences();
+      } catch (err) { toast(err.message, true); go.disabled = false; go.textContent = "מחיקה"; }
+    });
+    openSheet(`מחיקת ההיעדרות של ${a.teacher}`, `${hoursLabel(a)} · ${a.reason || ""}`,
+      h("div", null,
+        h("p", null, "בשוטף המחיקה חלה על כל התאריכים של ההיעדרות, ושיבוצי המחליפים שלה יימחקו."),
+        h("label.check.never-check", { for: "absNever" }, never,
+          h("span", null, h("b", null, "ההיעדרות לא התקיימה בכלל"),
+            h("div.muted", null, "להסיר אותה גם מהדף של המורה. בלי הסימון, המורה יראה אותה כ\"בוטלה\"")))),
+      [h("div.grow"), h("button.btn", { on: { click: closeSheet } }, "ביטול"), go]);
+  }
+
+  /** Teacher-page reports that were canceled or deleted: remove them from the teacher's page. */
+  async function openCanceled() {
+    const title = "דיווחים שבוטלו", sub = "מה שהמורים רואים בדף שלהם כ\"בוטל\"";
+    openSheet(title, sub, loading("קורא מהגיליון…"));
+    let reports;
+    try { ({ reports } = await api("/api/reports/canceled")); }
+    catch (err) { openSheet(title, sub, h("div.empty-state", null, err.message)); return; }
+    if (!reports.length) { openSheet(title, sub, h("div.empty-state", null, "אין דיווחים שבוטלו")); return; }
+    const range = r => r.to && r.to !== r.from ? `${dm(r.from)}–${dm(r.to)}` : `${dayName(r.from)} ${dm(r.from)}`;
+    const list = h("div.cards.canceled-list", null, reports.sort((x, y) => (y.from > x.from ? 1 : -1)).map(r => {
+      const btn = h("button.btn.small.danger", null, "הסרה מהדף");
+      const card = h("div.card", null,
+        h("h3", null, r.teacher),
+        h("div.meta", null, h("span", null, range(r)), h("span", null, hoursLabel(r)), h("span", null, r.reason || ""),
+          h("span.badge", null, r.status)),
+        h("div.actions", null, btn));
+      btn.addEventListener("click", async () => {
+        if (!confirm(`להסיר מהדף של ${r.teacher} את הדיווח מ-${range(r)}?\nהמורה לא יראה אותו יותר, גם לא כמבוטל.`)) return;
+        btn.disabled = true;
+        try { await api("/api/reports/hide", { method: "POST", body: { row: r.row } }); card.remove(); toast("✓ הוסר מהדף של המורה"); }
+        catch (err) { toast(err.message, true); btn.disabled = false; }
+      });
+      return card;
+    }));
+    openSheet(title, sub, h("div", null, h("p.muted", null, "הסרה מתאימה להיעדרות שלא התקיימה בכלל, למשל דיווח ניסיון. היא לא משנה כלום בשוטף."), list));
+  }
+
+  // ── substitutes ─────────────────────────────────────────────────────
+  const TAG = { "פנוי": "free", "פרטני": "private", "שהייה": "stay", "תפוס": "busy", "משובץ": "sub", "נעדר": "absent" };
+  const shortLesson = l => (l || "").split(",").slice(1).map(x => x.trim()).filter(Boolean).join(" · ") || l || "";
+
+  /** Only the hours still without a substitute. A teacher click assigns at
+      once; the hour leaves the list; when none are left the panel closes. */
+  let subsPending = 0;       // assignments sent in the background and not answered yet
+  async function openSubs(a, date = state.absDate) {
+    const title = `שיבוץ מחליפים · ${a.teacher}`, sub = `${dayName(date)} ${dm(date)}`;
+    openSheet(title, sub, loading("בודק שיעורים ומורים…"));
+    let hours;
+    try { ({ hours } = await api(`/api/absences/${a.id}/hours?date=${date}`)); }
+    catch (err) { openSheet(title, sub, h("div.empty-state", null, err.message)); return; }
+    if (!hours.length) { openSheet(title, sub, h("div.empty-state", null, "אין למורה שיעורים עם כיתה בשעות האלה")); return; }
+    const open = hours.filter(x => !x.substitute);
+    if (!open.length) {
+      openSheet(title, sub, h("div.empty-state", null, "✓ כל השעות כבר שובצו"),
+        [h("div.grow"), h("button.btn", { on: { click: () => openSummary(a, date) } }, "סיכום שיבוצים")]);
+      return;
+    }
+    const wrap = h("div");
+    const counter = h("div.grow");
+    const paintCounter = () => { counter.textContent = `נשארו ${wrap.children.length} שעות לשיבוץ`; };
+    for (const hr of open) {
+      let filter = "all";
+      const listEl = h("div.t-list");
+      const filt = h("div.t-filter");
+      const block = h("div.hour-block");
+      const paint = () => {
+        filt.replaceChildren(
+          h("button.chip", { class: filter === "all" ? "on" : "", on: { click: () => { filter = "all"; paint(); } } }, "כל המורים"),
+          h("button.chip", { class: filter === "free" ? "on" : "", on: { click: () => { filter = "free"; paint(); } } }, "פנויים, פרטני ושהייה"));
+        const ts = hr.teachers.filter(t => filter === "all" || ["פנוי", "פרטני", "שהייה"].includes(t.tag));
+        listEl.replaceChildren(...ts.map(t => h("div.t-row", null, h("button.t-btn", {
+          disabled: t.tag === "נעדר",
+          on: { click: e => doAssign(a, date, hr, t, block, e.currentTarget, done) },
+        }, h("span", null, t.name), h("span.tag", { class: TAG[t.tag] || "" }, t.tag)),
+          !window.ContactUI ? null : (t.tag === "נעדר" ? null : ContactUI.button("before", t.name, () => ({ date, hours: [hr.hour], cls: ContactUI.cls(hr.lesson), absent: a.teacher }), m => toast(m, true))) || ContactUI.spacer())));
+      };
+      paint();
+      block.append(
+        h("div.hour-head", null, h("b", null, `שעה ${hr.hour}`), h("span.grow", null, shortLesson(hr.lesson)),
+          h("span.badge.warn", null, "ללא מחליף")),
+        filt, listEl);
+      wrap.append(block);
+    }
+    function done() {
+      paintCounter();
+      if (!wrap.children.length && !subsPending) { toast("✓ כל השעות שובצו"); closeSheet(); loadAbsences(); }
+    }
+    openSheet(title, sub, wrap,
+      [counter, h("button.btn", { on: { click: () => openSummary(a, date) } }, "סיכום שיבוצים")]);
+    paintCounter();
+  }
+
+  /** The click sends the wish in the background and the screen moves on at once: the hour leaves the list
+      and the next one can be assigned. If שוטף does not take it, the hour comes back with the reason.
+      `again`: call done() once more when the answer arrives (the list case; the summary reloads itself). */
+  function doAssign(a, date, hr, t, block, btn, done, again = true) {
+    const parent = block.parentNode, next = block.nextSibling;
+    const warn = t.tag === "פנוי" ? "" : ` (שים לב: ${t.tag === "תפוס" ? "תפוס" : t.tag === "משובץ" ? "כבר היה משובץ" : "ב" + t.tag} בשעה הזאת)`;
+    const back = reason => {
+      toast(`שעה ${hr.hour} של ${a.teacher} לא שובצה: ${reason}`, true);
+      if (parent && parent.isConnected) parent.insertBefore(block, next && next.parentNode === parent ? next : null);
+      done();
+    };
+    block.remove(); subsPending++; done();
+    toast(`⏳ משבץ את ${t.name} לשעה ${hr.hour}…`);
+    api(`/api/absences/${a.id}/assign?date=${date}`, { method: "POST", body: { hour: hr.hour, teacherId: t.id } }).then(res => {
+      subsPending--;
+      if (!res.ok) return back("נשלח לשוטף, אבל השיבוץ לא מופיע. כדאי לבדוק בטיפולים");
+      toast(`✓ ${res.teacher} שובץ לשעה ${hr.hour}${warn}`, !!warn);
+      if (again) done();
+    }).catch(err => { subsPending--; back(err.message); });
+  }
+
+  /** One hour: choose a (different) substitute. Replaces the current one. */
+  function openReplace(a, date, hr) {
+    const title = `שעה ${hr.hour} · ${shortLesson(hr.lesson)}`;
+    const sub = hr.substitute ? `במקום ${hr.substitute} · ${a.teacher} נעדר` : `${a.teacher} נעדר`;
+    let filter = "all";
+    const listEl = h("div.t-list"), filt = h("div.t-filter"), block = h("div.hour-block");
+    const others = hr.teachers.filter(t => t.name !== hr.substitute);
+    const paint = () => {
+      filt.replaceChildren(
+        h("button.chip", { class: filter === "all" ? "on" : "", on: { click: () => { filter = "all"; paint(); } } }, "כל המורים"),
+        h("button.chip", { class: filter === "free" ? "on" : "", on: { click: () => { filter = "free"; paint(); } } }, "פנויים, פרטני ושהייה"));
+      const ts = others.filter(t => filter === "all" || ["פנוי", "פרטני", "שהייה"].includes(t.tag));
+      listEl.replaceChildren(...ts.map(t => h("div.t-row", null, h("button.t-btn", {
+        disabled: t.tag === "נעדר",
+        on: { click: e => doAssign(a, date, hr, t, block, e.currentTarget, () => { openSummary(a, date); loadAbsences(); }, false) },
+      }, h("span", null, t.name), h("span.tag", { class: TAG[t.tag] || "" }, t.tag)),
+        !window.ContactUI ? null : (t.tag === "נעדר" ? null : ContactUI.button("before", t.name, () => ({ date, hours: [hr.hour], cls: ContactUI.cls(hr.lesson), absent: a.teacher }), m => toast(m, true))) || ContactUI.spacer())));
+    };
+    paint();
+    block.append(filt, listEl);
+    openSheet(title, sub, block, [h("div.grow"), h("button.btn", { on: { click: () => openSummary(a, date) } }, "חזרה לסיכום")]);
+  }
+
+  /** Remove the substitute of one hour (it goes back to "not assigned"). Sent in the background:
+      the row shows "מבטל…" and the summary reloads when שוטף has answered. */
+  function removeSub(a, date, hr, el) {
+    if (!confirm(`לבטל את השיבוץ של ${hr.substitute} בשעה ${hr.hour}?\nהשעה תחזור להיות לא משובצת בשוטף.`)) return;
+    const row = el && el.closest("tr");
+    if (row) {
+      row.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      const cell = row.children[2]; if (cell) cell.textContent = "⏳ מבטל…";
+    }
+    api(`/api/absences/${a.id}/assign?date=${date}&hour=${hr.hour}`, { method: "DELETE" }).then(res => {
+      if (!res.ok) toast("נשלח לשוטף, אבל השיבוץ עדיין מופיע. כדאי לבדוק בטיפולים", true);
+      else toast(`✓ השיבוץ של ${res.teacher || hr.substitute} בשעה ${hr.hour} בוטל`);
+    }).catch(err => toast(`השיבוץ בשעה ${hr.hour} של ${a.teacher} לא בוטל: ${err.message}`, true))
+      .finally(() => { if (row && row.isConnected) openSummary(a, date); loadAbsences(); });
+  }
+
+  /** Everything assigned for this absence on this day, and what is missing. */
+  async function openSummary(a, date = state.absDate) {
+    const title = `סיכום שיבוצים · ${a.teacher}`, sub = `${dayName(date)} ${dm(date)} · ${hoursLabel(a)} · ${a.reason || ""}`;
+    openSheet(title, sub, loading());
+    let hours;
+    try { ({ hours } = await api(`/api/absences/${a.id}/hours?date=${date}`)); }
+    catch (err) { openSheet(title, sub, h("div.empty-state", null, err.message)); return; }
+    const filled = hours.filter(x => x.substitute).length;
+    const pct = hours.length ? Math.round(100 * filled / hours.length) : 100;
+    const body = h("div", null,
+      h("div.sum-top", null,
+        h("div.sum-big", null, `${filled}/${hours.length}`),
+        h("div", null, h("b", null, filled === hours.length ? "כל השעות שובצו" : `${hours.length - filled} שעות עוד לא שובצו`),
+          h("div.sum-bar", null, h("span", { style: `width:${pct}%` })))),
+      hours.length ? h("table.sum-table", null,
+        h("thead", null, h("tr", null, h("th", null, "שעה"), h("th", null, "שיעור"), h("th", null, "ממלא מקום"), h("th", null, ""))),
+        h("tbody", null, hours.map(x => h("tr", { class: x.substitute ? "" : "missing" },
+          h("td", null, x.hour), h("td", null, shortLesson(x.lesson)),
+          h("td", null, x.substitute ? x.substitute : h("span.tag.busy", null, "לא שובץ")),
+          h("td.sum-act", null,
+            x.substitute && window.ContactUI && ContactUI.channel(x.substitute) ? h("button.btn.small", { type: "button", title: "הודעת שיבוץ", "aria-label": `הודעת שיבוץ ל${x.substitute}`, on: { click: () => sendAssignedMessage(a, date, x.substitute, x.hour) } }, "✉") : null,
+            h("button.btn.small", { on: { click: () => openReplace(a, date, x) } }, x.substitute ? "החלפה" : "שיבוץ"),
+            x.substitute ? h("button.btn.small.danger", { on: { click: e => removeSub(a, date, x, e.currentTarget) } }, "ביטול") : null)))))
+        : h("div.empty-state", null, "אין למורה שיעורים עם כיתה בשעות האלה"));
+    openSheet(title, sub, body, filled < hours.length
+      ? [h("div.grow"), h("button.btn.primary", { on: { click: () => openSubs(a, date) } }, "לשיבוץ השעות החסרות")] : null);
+  }
+
+  // ── one teacher (or everyone) between two dates ─────────────────────
+  $("#absTools").append(h("button.btn", { id: "absSearch", on: { click: openSearch } }, icon("search"), "חיפוש ודוח"),
+    h("button.btn", { id: "absCanceled", on: { click: openCanceled } }, icon("close"), "דיווחים שבוטלו"));
+  async function openSearch() {
+    openSheet("חיפוש היעדרויות", "מורה וטווח תאריכים", loading());
+    let m;
+    try { m = await meta(); } catch (err) { openSheet("חיפוש היעדרויות", "", h("div.empty-state", null, err.message)); return; }
+    const now = new Date();
+    const yearStart = `${now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1}-09-01`;  // school year
+    let fromV = yearStart, toV = todayISO();
+    const teacher = h("select", null, h("option", { value: "" }, "כל המורים"),
+      m.teachers.map(t => h("option", { value: t.id, selected: t.id === state.searchTeacher }, t.name)));
+    const to = datePicker({ value: toV, onPick: d => { toV = d; } });
+    const from = datePicker({ value: fromV, onPick: d => { fromV = d; if (toV < d) { toV = d; to.setValue(d); } } });
+    const quick = h("div.chips", null, [
+      ["מתחילת השנה", () => [yearStart, todayISO()]],
+      ["החודש", () => [todayISO().slice(0, 8) + "01", todayISO()]],
+      ["30 הימים האחרונים", () => [addDays(todayISO(), -30), todayISO()]],
+    ].map(([label, fn]) => h("button.chip", { type: "button", on: { click: () => {
+      [fromV, toV] = fn(); from.setValue(fromV); to.setValue(toV); run();
+    } } }, label)));
+    const out = h("div.search-out");
+    const q = () => `from=${fromV}&to=${toV}&teacher=${encodeURIComponent(teacher.value)}`;
+    let last = null;
+    async function run() {
+      state.searchTeacher = teacher.value;
+      out.replaceChildren(loading("קורא משוטף… טווח ארוך לוקח כמה שניות"));
+      try {
+        const r = last = await api(`/api/absences/range?${q()}`);
+        if (!r.days.length) { out.replaceChildren(h("div.empty-state", null, "לא נמצאו היעדרויות בטווח הזה")); return; }
+        const days = new Set(r.days.map(x => x.date + "|" + x.teacher)).size;
+        const hours = r.days.reduce((a, x) => a + (x.dayHours || 0), 0);
+        const reasons = {};
+        r.days.forEach(x => { reasons[x.reason || "ללא סיבה"] = (reasons[x.reason || "ללא סיבה"] || 0) + 1; });
+        const all = !teacher.value;
+        out.replaceChildren(
+          h("div.stat-row", null,
+            h("div.stat", null, h("b", null, days), h("span", null, "ימי היעדרות")),
+            h("div.stat", null, h("b", null, hours), h("span", null, "שעות")),
+            h("div.stat", null, h("b", null, `${r.filled}/${r.lessons}`), h("span", null, "שיעורים שובצו"))),
+          h("div.reason-row", null, Object.entries(reasons).map(([k, n]) => h("span.tag", null, `${k}: ${n}`))),
+          h("table.sum-table", null,
+            h("thead", null, h("tr", null, h("th", null, "תאריך"), all ? h("th", null, "מורה") : null,
+              h("th", null, "סיבה"), h("th", null, "שעות"), h("th", null, "שובצו"))),
+            h("tbody", null, r.days.slice().reverse().map(x => h("tr", { class: x.lessons && x.filled < x.lessons ? "missing" : "" },
+              h("td", null, `${dayName(x.date)} ${dm(x.date)}`), all ? h("td", null, x.teacher) : null,
+              h("td", null, x.reason || "", noteBadge(x), x.note ? h("div.muted", null, x.note) : null),
+              h("td", null, x.fromHour && x.toHour ? (x.fromHour === 1 && x.toHour === 10 ? "יום מלא" : h("bdi", { dir: "ltr" }, `${x.fromHour}–${x.toHour}`)) : (x.dayHours ?? "")),
+              h("td", null, x.lessons ? `${x.filled}/${x.lessons}` : "—"))))));
+        dl.disabled = false;
+      } catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
+    }
+    const dl = h("button.btn", { disabled: true, on: { click: async () => {
+      dl.disabled = true; const t0 = dl.textContent; dl.textContent = "מכין…";
+      try {
+        if (tg) {
+          await api(`/api/absences/range?${q()}&format=telegram`);
+          toast("✓ הדוח נשלח אליך בטלגרם");
+        } else {
+          const res = await fetch(`/api/absences/range?${q()}&format=xlsx`, { credentials: "same-origin" });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `שגיאה (${res.status})`);
+          const name = decodeURIComponent((res.headers.get("Content-Disposition") || "").split("UTF-8''")[1] || "absences.xlsx");
+          const a = h("a", { href: URL.createObjectURL(await res.blob()), download: name });
+          document.body.append(a); a.click(); a.remove();
+          toast("✓ הקובץ ירד");
+        }
+      } catch (err) { toast(err.message, true); }
+      dl.disabled = false; dl.textContent = t0;
+    } } }, tg ? "שליחה בטלגרם" : "הורדת אקסל");
+    openSheet("חיפוש היעדרויות", "מורה וטווח תאריכים", h("div", null,
+      h("div.field", null, h("label", null, "מורה"), teacher),
+      h("div.row2", null, h("div.field", null, h("div.label", null, "מתאריך"), from),
+        h("div.field", null, h("div.label", null, "עד תאריך"), to)),
+      h("div.field", null, quick),
+      out),
+      [dl, h("div.grow"), h("button.btn.primary", { on: { click: run } }, "חיפוש")]);
+  }
+
+  // ── monthly report ──────────────────────────────────────────────────
+  $("#absTools").prepend(h("button.btn", { id: "monthReport", on: { click: openReport } }, icon("sheet"), "דוח חודשי"));
+  function openReport() {
+    const now = new Date();
+    const months = Array.from({ length: 12 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - i, 1));
+    let pick = months[0];
+    const list = h("div.month-list", null, months.map((d, i) => h("button.chip", {
+      class: i === 0 ? "on" : "",
+      on: { click: e => { pick = d; list.querySelectorAll(".chip").forEach(c => c.classList.remove("on")); e.currentTarget.classList.add("on"); } },
+    }, `${MONTHS[d.getMonth()]} ${d.getFullYear()}`)));
+    const ym = () => `${pick.getFullYear()}-${String(pick.getMonth() + 1).padStart(2, "0")}`;
+    const dl = h("button.btn.primary", { on: { click: async () => {
+      dl.disabled = true; dl.textContent = "מכין…";
+      try {
+        if (tg) {
+          await api(`/api/report/send?month=${ym()}`, { method: "POST" });
+          toast("✓ הדוח נשלח אליך בטלגרם"); closeSheet();
+        } else {
+          const headers = {};
+          const res = await fetch(`/api/report?month=${ym()}`, { headers, credentials: "same-origin" });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `שגיאה (${res.status})`);
+          const blob = await res.blob();
+          const a = h("a", { href: URL.createObjectURL(blob), download: `שיבוצים-${MONTHS[pick.getMonth()]}-${pick.getFullYear()}.xlsx` });
+          document.body.append(a); a.click(); a.remove();
+          toast("✓ הקובץ ירד"); closeSheet();
+        }
+      } catch (err) { toast(err.message, true); }
+      dl.disabled = false; dl.textContent = tg ? "שליחה בטלגרם" : "הורדת אקסל";
+    } } }, tg ? "שליחה בטלגרם" : "הורדת אקסל");
+    openSheet("דוח שיבוצים חודשי", "קובץ אקסל: מורה נעדר, סיבה, תאריך, שעה, שיעור, שעות, ממלא מקום", h("div", null,
+      h("div.field", null, h("div.label", null, "חודש"), list),
+      h("p.muted", null, "השיעורים נלקחים ממערכת השעות הנוכחית בשוטף. הדוח נשלח אליך גם בטלגרם אוטומטית בערב האחרון של כל חודש.")),
+      [h("div.grow"), dl]);
+  }
+
+  // ── notices: today's yard duty, and lessons whose teacher is absent with no substitute ──
+  const NT = { data: null };
+  const ntStore = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  const ntPaint = () => DutyUI.notices(NT.data);
+  async function ntCheck() {
+    try {
+      const r = await api("/api/notices");
+      if (r && (r.duty || r.gaps)) { NT.data = r; ntPaint(); }
+    } catch (e) { /* not connected yet, or offline: the page works without it */ }
+  }
+  function startNotices() {
+    if (window.ContactUI) ContactUI.init({ info: () => api("/api/contacts"), one: n => api(`/api/contact?name=${encodeURIComponent(n)}`) });
+    ntCheck();
+    setInterval(() => { if (!document.hidden) ntCheck(); }, 120000);
+    document.addEventListener("visibilitychange", () => {   // opened again from the home screen: remind again
+      if (document.hidden) return;
+      const t = Date.now(), last = +ntStore.get("ntLast") || 0;
+      if (t - last > 180000) { DutyUI.notices.resetDuty(); ntCheck(); }
+      ntStore.set("ntLast", String(t));
+    });
+    ntStore.set("ntLast", String(Date.now()));
+  }
+
+  // ── start ───────────────────────────────────────────────────────────
+  async function start() {
+    loadSchoolCal();
+    $("#app").classList.remove("hidden");
+    showView("dash");
+  }
+  (async () => {
+    if (tg) { tg.ready(); tg.expand(); }
+    applyTheme(themeMode());
+    try {
+      const a = await api("/api/auth");
+      if (a.ok) start(); else showLogin();
+    } catch (e) { showLogin(); }
+  })();
+})();

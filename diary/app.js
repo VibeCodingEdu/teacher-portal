@@ -1011,7 +1011,7 @@
           return sv("g", null, sv("title", null, `שבוע ${dm(k)}: ${n}`), sv("rect", { x: i * Wd + 5, y: Hd - hh, width: Wd - 10, height: hh, rx: 3, fill: "var(--accent)" }),
             sv("text", { x: i * Wd + Wd / 2, y: Hd + 13, "text-anchor": "middle", class: "sm-ax" }, dm(k).slice(0, 5))); }))) : h("div.muted", null, "אין נתונים"));
 
-    $("#dashOut").replaceChildren(filters, stats, h("div.sm-grid", null, monthCard, reasonCard, wdCard, weekCard, heat, clsCard, subjCard, coverCard), whoCard);
+    $("#dashOut").replaceChildren(filters, stats, h("div.sm-grid", null, monthCard, reasonCard, wdCard, weekCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard])), whoCard);   // the principal's page has no ranking of substitutes
   }
 
   // ── week ─────────────────────────────────────────────────────────────
