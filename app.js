@@ -1203,10 +1203,10 @@
     const n = subsN(x), notes = x.notes || [];
     const actions = [];
     if (!closed) {
-      if ((x.to || x.from) >= (staff.today || todayISO())) {
-        actions.push(h("button.btn", { class: needsSubs(x, staff.today || todayISO()) ? "primary" : "", on: { click: () => x.absenceId ? showAssign(x)
-          : modal("עוד לא נרשמה בשוטף", "אפשר לשבץ אחרי שההיעדרות תירשם בשוטף. זה לוקח כמה דקות. נסה שוב בעוד רגע.") } }, "שיבוץ מחליפים"));
-      }
+      // also for absences that already happened: the office can fix who covered which hour afterwards (as in פארית)
+      const need = needsSubs(x, staff.today || todayISO());
+      actions.push(h("button.btn", { class: need ? "primary" : "", on: { click: () => x.absenceId ? showAssign(x)
+        : modal("עוד לא נרשמה בשוטף", "אפשר לשבץ אחרי שההיעדרות תירשם בשוטף. זה לוקח כמה דקות. נסה שוב בעוד רגע.") } }, need ? "שיבוץ מחליפים" : "עריכת שיבוצים"));
       actions.push(h("button.btn", { on: { click: () => showForm(x, ofcCtx()) } }, "שינוי"));
       actions.push(h("button.btn.danger", { on: { click: () => staffCancel(x) } }, "ביטול"));
       if (x.sick) actions.push(h("button.btn.attach", { on: { click: () => chooseFile(file =>
