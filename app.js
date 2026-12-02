@@ -1107,6 +1107,8 @@
     r.items = applyPending(r.items);
     if (r.bt) { officeBt = r.bt; store.set("tp_bt", officeBt); }
     officeNotices();
+    if (window.ContactUI && !DEMO) ContactUI.init({ info: () => botCall("contacts"),
+      one: async n => { try { return await botCall("contact", { name: n }); } catch (e) { throw new Error("אין מספר למורה הזה בגיליון"); } } });   // WhatsApp / SMS buttons
     const today = r.today || todayISO();
     if (!["day", "week", "month"].includes(sf.mode)) sf.mode = "day";
     sf.date = today;                                  // every visit starts on today
@@ -1304,15 +1306,16 @@
   }
   const FREE_TAGS = ["פנוי", "פרטני", "שהייה", "ישיבת צוות", "תפקיד", "גמול"];
 
-  function picker(title, groups, onPick) {
+  function picker(title, groups, onPick, extra) {
     const back = h("div.modal-back", { role: "presentation" });
     const close = () => { back.remove(); document.removeEventListener("keydown", esc); };
     const esc = e => { if (e.key === "Escape") close(); };
     const box = h("div.modal.picker", { role: "dialog", "aria-modal": "true", "aria-label": title },
       h("h3", null, title),
       h("div.pick-list", null, groups.filter(g => g.items.length).map(g => h("div.pick-group", null, h("div.pick-head", null, g.label),
-        g.items.map(t => h("button.pick-item", { type: "button", disabled: t.g === "נעדר", on: { click: () => { close(); onPick(t); } } },
-          h("span", null, t.n), h("span.tag", { class: t.g === "פנוי" ? "ok" : "" }, t.g)))))),
+        g.items.map(t => h("div.pick-row", null, h("button.pick-item", { type: "button", disabled: t.g === "נעדר", on: { click: () => { close(); onPick(t); } } },
+          h("span", null, t.n), h("span.tag", { class: t.g === "פנוי" ? "ok" : "" }, t.g)),
+          extra && t.g !== "נעדר" ? extra(t) : null))))),
       h("div.modal-actions", null, h("button.btn", { type: "button", on: { click: close } }, "ביטול")));
     back.append(box);
     back.addEventListener("click", e => { if (e.target === back) close(); });
@@ -1367,7 +1370,7 @@
           `✓ ${y.n} שובץ בשעה ${hr.hour}`, res => { hr.sub = res.teacher || y.n; (hr.t || []).forEach(z => { if (z.i === y.i) z.g = "משובץ"; }); });
         if (y.g !== "פנוי") modal("לאשר את השיבוץ?", `${y.n} מסומן "${y.g}" בשעה ${hr.hour}. לשבץ בכל זאת?`, [["כן, לשבץ", go, "primary"], ["לא", null, ""]]);
         else go();
-      });
+      }, y => window.ContactUI ? ContactUI.button("before", y.n, () => ({ date: day, hours: [hr.hour], cls: ContactUI.cls(hr.lesson), absent: x.teacher }), m => toast(m, true)) : null);
     }
     function card(hr) {
       return h("div.slip", null,
@@ -1377,6 +1380,10 @@
           hr.err && !hr.pending ? h("span.badge.bad", null, `לא בוצע: ${hr.err}`) : null),
         hr.pending ? null : h("div.slip-actions", null,
           h("button.btn", { type: "button", class: hr.sub ? "" : "primary", on: { click: () => pick(hr) } }, hr.sub ? "החלפה" : "שיבוץ"),
+          hr.sub && window.ContactUI ? ContactUI.button("after", hr.sub, () => {
+            const cls = ContactUI.cls(hr.lesson), same = hours.filter(z => z.sub === hr.sub && ContactUI.cls(z.lesson) === cls).map(z => z.hour);
+            return { date: day, hours: same.length ? same : [hr.hour], cls, absent: x.teacher };
+          }, m => toast(m, true)) : null,
           hr.sub ? h("button.btn.danger", { type: "button", on: { click: () => modal("ביטול השיבוץ", `לבטל את השיבוץ של ${hr.sub} בשעה ${hr.hour}?`, [
             ["כן, לבטל", () => run(hr, `⏳ מבטל את השיבוץ של ${hr.sub}…`, "מבטל את השיבוץ", () => assignReq("unassign", { absenceId: x.absenceId, date: day, hour: hr.hour }),
               `✓ השיבוץ בשעה ${hr.hour} בוטל`, () => { hr.sub = ""; }), "primary danger-fill"], ["לא", null, ""]]) } }, "ביטול שיבוץ") : null));

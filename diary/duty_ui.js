@@ -185,4 +185,85 @@
   }
 
   window.DutyUI = { notices, view, mine };
+
+  // ── message to a teacher (WhatsApp / SMS): a button next to a teacher in the assignment lists ──────────────
+  // The sheet (tab "מורים", columns G, H) holds the numbers; the bot keeps them. A page learns only WHO can be reached
+  // (no numbers), and gets one number when a button is pressed. Nothing is sent by the system: WhatsApp / the messages
+  // app opens with the text ready, and the person presses "send".
+  const CT = { channels: {}, me: "", times: {}, api: null };
+  const gem = n => {
+    if (n === 15) return "ט״ו"; if (n === 16) return "ט״ז";
+    const ones = ["", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט"], tens = ["", "י", "כ", "ל"];
+    const t = (tens[Math.floor(n / 10)] || "") + ones[n % 10];
+    return t.length > 1 ? t.slice(0, -1) + "״" + t.slice(-1) : t + "׳";
+  };
+  const DAYS7 = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+  /** "היום (יום רביעי כ״ב כסלו)", "מחר (יום חמישי כ״ג כסלו)", "ביום שני כ״ז כסלו": the Hebrew date only. */
+  function ctDate(iso) {
+    const [y, m, d] = iso.split("-").map(Number), dt = new Date(y, m - 1, d);
+    let heb = "";
+    try {
+      const p = new Intl.DateTimeFormat("he-u-ca-hebrew-nu-latn", { day: "numeric", month: "long" }).formatToParts(dt);
+      heb = `${gem(+p.find(x => x.type === "day").value)} ${p.find(x => x.type === "month").value}`;
+    } catch (e) { heb = ""; }
+    const inner = `יום ${DAYS7[dt.getDay()]} ${heb}`.trim(), now = new Date();
+    const diff = Math.round((dt - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+    return diff === 0 ? `היום (${inner})` : diff === 1 ? `מחר (${inner})` : `ב${inner}`;
+  }
+  function ctHours(hours, times) {
+    const hs = [...new Set(hours.map(Number))].sort((a, b) => a - b), t = times[hs[0]];
+    if (hs.length === 1) return `בשעה ${hs[0]}${t ? ` (${t})` : ""}`;
+    const list = hs.length === 2 ? `${hs[0]} ו-${hs[1]}` : `${hs.slice(0, -1).join(", ")} ו-${hs[hs.length - 1]}`;
+    return `בשעות ${list}${t ? ` (מ-${t})` : ""}`;
+  }
+  /** kind: "before" (asking) or "after" (assigned). c: { first, date, hours: [n], cls, absent } */
+  function ctText(kind, c) {
+    const when = ctDate(c.date), hrs = ctHours(c.hours, CT.times), cls = c.cls ? `, בכיתה ${c.cls}` : "", me = CT.me || "";
+    return kind === "before"
+      ? `שלום ${c.first}, אפשר שתמלא מקום ${when} ${hrs}${cls}, במקום הרב ${c.absent}?\nתודה${me ? ", " + me : ""}`
+      : `שלום ${c.first}, שובצת למלא מקום ${when} ${hrs}${cls}, במקום הרב ${c.absent}.\nתודה רבה${me ? ", " + me : ""}`;
+  }
+  function ctOpen(channel, phone, text) {
+    const url = channel === "sms" ? `sms:+${phone}?&body=${encodeURIComponent(text)}` : `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+    const w = window.open(url, "_blank", "noopener");
+    if (!w) location.assign(url);
+  }
+  const clsOf = lesson => { const p = String(lesson || "").split(","); return p.length > 1 ? p[p.length - 1].trim() : ""; };
+  /** Do it: kind, teacher's name (as in שוטף), and the lesson facts. Resolves when the message app was opened. */
+  async function ctSend(kind, name, c) {
+    if (!CT.api) throw new Error("ההודעות עוד לא מוכנות");
+    const one = await CT.api.one(name);
+    if (!one || !one.phone) throw new Error("אין מספר למורה הזה בגיליון");
+    ctOpen(one.channel, one.phone, ctText(kind, { ...c, first: one.first || name.split(" ")[0] }));
+  }
+  /** A small button next to a teacher, only when he can be reached. getCtx() -> { date, hours, cls, absent } (may be async). */
+  function ctButton(kind, name, getCtx, onError) {
+    const ch = CT.channels[name];
+    if (!ch) return null;
+    const label = kind === "before" ? (ch === "sms" ? "בקשה בסמס" : "בקשה בוואטסאפ") : (ch === "sms" ? "הודעת שיבוץ בסמס" : "הודעת שיבוץ בוואטסאפ");
+    const b = h("button", { type: "button", class: "msg-btn", title: label, "aria-label": `${label}: ${name}`, on: { click: async e => {
+      e.stopPropagation(); b.disabled = true;
+      try { await ctSend(kind, name, await getCtx()); } catch (err) { (onError || alert)(err.message); }
+      b.disabled = false;
+    } } }, kind === "before" ? (ch === "sms" ? "✉ סמס" : "✉ וואטסאפ") : (ch === "sms" ? "✉ הודעת שיבוץ" : "✉ הודעת שיבוץ"));
+    return b;
+  }
+  async function ctRefresh() {
+    if (!CT.api) return;
+    try { const r = await CT.api.info(); CT.channels = r.channels || {}; CT.me = r.me || ""; CT.times = r.times || {}; } catch (e) { /* the buttons just do not show */ }
+  }
+  window.ContactUI = {
+    init(api) { CT.api = api; return ctRefresh(); }, refresh: ctRefresh, button: ctButton, send: ctSend, text: ctText,
+    channel: name => CT.channels[name] || "", cls: clsOf,
+  };
+  const msgCss = document.createElement("style");
+  msgCss.textContent = `
+    .msg-btn{flex:none;border:0;border-radius:999px;padding:0 12px;min-height:36px;font:inherit;font-size:.78rem;font-weight:700;cursor:pointer;color:var(--accent,#2563eb);
+      background:rgba(255,255,255,.9);box-shadow:inset 0 1px 0 #fff,0 0 0 1px var(--line,rgba(15,27,51,.12));white-space:nowrap}
+    .msg-btn:disabled{opacity:.5}
+    .t-row{display:flex;gap:6px;align-items:stretch}.t-row>.t-btn{flex:1;min-width:0}
+    .pick-row{display:flex;gap:6px;align-items:stretch}.pick-row>.pick-item{flex:1;min-width:0}
+    @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .msg-btn{background:rgba(255,255,255,.08)}}
+    :root[data-theme="dark"] .msg-btn{background:rgba(255,255,255,.08)}`;
+  document.head.append(msgCss);
 })();

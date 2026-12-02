@@ -54,6 +54,7 @@
     prev: '<path d="M9 5l7 7-7 7"/>',
     next: '<path d="M15 5l-7 7 7 7"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    chat: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
     pencil: '<path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z"/><path d="m14.5 6.5 3 3"/>',
     trash: '<path d="M5 7h14M10 7V4.5h4V7M7 7l1 12h8l1-12M10.5 11v5M13.5 11v5"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
@@ -1985,6 +1986,16 @@
   }
 
   /** One absence on one day: who, what, how much is covered, and what can be done. */
+  /** "You were assigned": one message for all the hours this teacher covers for the same absence and class. */
+  async function sendAssignedMessage(a, date, name, hour) {
+    toast("⏳ מכין את ההודעה…");
+    try {
+      const { hours } = await api(`/api/absences/${a.id}/hours?date=${date}`);
+      const mine = hours.find(z => String(z.hour) === String(hour)), cls = ContactUI.cls(mine && mine.lesson);
+      const same = hours.filter(z => z.substitute === name && ContactUI.cls(z.lesson) === cls).map(z => z.hour);
+      await ContactUI.send("after", name, { date, hours: same.length ? same : [hour], cls, absent: a.teacher });
+    } catch (err) { toast(err.message, true); }
+  }
   /** One assigned hour on the card: replace the substitute or cancel the assignment, right from the card. */
   async function editHour(btn, a, date, hh) {
     openAbsMenu(btn, [
@@ -1993,6 +2004,7 @@
         try { const { hours } = await api(`/api/absences/${a.id}/hours?date=${date}`); const hr = hours.find(z => String(z.hour) === String(hh.hour));
           if (hr) openReplace(a, date, hr); else toast("השעה לא נמצאה", true); } catch (err) { toast(err.message, true); }
       }],
+      ...(window.ContactUI && ContactUI.channel(hh.sub) ? [["הודעת שיבוץ למחליף", "chat", () => sendAssignedMessage(a, date, hh.sub, hh.hour)]] : []),
       ["ביטול השיבוץ", "trash", () => removeSub(a, date, { hour: hh.hour, substitute: hh.sub }, btn), true],
     ]);
   }
@@ -2280,10 +2292,11 @@
           h("button.chip", { class: filter === "all" ? "on" : "", on: { click: () => { filter = "all"; paint(); } } }, "כל המורים"),
           h("button.chip", { class: filter === "free" ? "on" : "", on: { click: () => { filter = "free"; paint(); } } }, "פנויים, פרטני ושהייה"));
         const ts = hr.teachers.filter(t => filter === "all" || ["פנוי", "פרטני", "שהייה"].includes(t.tag));
-        listEl.replaceChildren(...ts.map(t => h("button.t-btn", {
+        listEl.replaceChildren(...ts.map(t => h("div.t-row", null, h("button.t-btn", {
           disabled: t.tag === "נעדר",
           on: { click: e => doAssign(a, date, hr, t, block, e.currentTarget, done) },
-        }, h("span", null, t.name), h("span.tag", { class: TAG[t.tag] || "" }, t.tag))));
+        }, h("span", null, t.name), h("span.tag", { class: TAG[t.tag] || "" }, t.tag)),
+          t.tag === "נעדר" || !window.ContactUI ? null : ContactUI.button("before", t.name, () => ({ date, hours: [hr.hour], cls: ContactUI.cls(hr.lesson), absent: a.teacher }), m => toast(m, true)))));
       };
       paint();
       block.append(
@@ -2334,10 +2347,11 @@
         h("button.chip", { class: filter === "all" ? "on" : "", on: { click: () => { filter = "all"; paint(); } } }, "כל המורים"),
         h("button.chip", { class: filter === "free" ? "on" : "", on: { click: () => { filter = "free"; paint(); } } }, "פנויים, פרטני ושהייה"));
       const ts = others.filter(t => filter === "all" || ["פנוי", "פרטני", "שהייה"].includes(t.tag));
-      listEl.replaceChildren(...ts.map(t => h("button.t-btn", {
+      listEl.replaceChildren(...ts.map(t => h("div.t-row", null, h("button.t-btn", {
         disabled: t.tag === "נעדר",
         on: { click: e => doAssign(a, date, hr, t, block, e.currentTarget, () => { openSummary(a, date); loadAbsences(); }, false) },
-      }, h("span", null, t.name), h("span.tag", { class: TAG[t.tag] || "" }, t.tag))));
+      }, h("span", null, t.name), h("span.tag", { class: TAG[t.tag] || "" }, t.tag)),
+        t.tag === "נעדר" || !window.ContactUI ? null : ContactUI.button("before", t.name, () => ({ date, hours: [hr.hour], cls: ContactUI.cls(hr.lesson), absent: a.teacher }), m => toast(m, true)))));
     };
     paint();
     block.append(filt, listEl);
@@ -2380,6 +2394,7 @@
           h("td", null, x.hour), h("td", null, shortLesson(x.lesson)),
           h("td", null, x.substitute ? x.substitute : h("span.tag.busy", null, "לא שובץ")),
           h("td.sum-act", null,
+            x.substitute && window.ContactUI && ContactUI.channel(x.substitute) ? h("button.btn.small", { type: "button", on: { click: () => sendAssignedMessage(a, date, x.substitute, x.hour) } }, "✉ הודעה") : null,
             h("button.btn.small", { on: { click: () => openReplace(a, date, x) } }, x.substitute ? "החלפה" : "שיבוץ"),
             x.substitute ? h("button.btn.small.danger", { on: { click: e => removeSub(a, date, x, e.currentTarget) } }, "ביטול") : null)))))
         : h("div.empty-state", null, "אין למורה שיעורים עם כיתה בשעות האלה"));
@@ -2511,6 +2526,7 @@
     } catch (e) { /* not connected yet, or offline: the page works without it */ }
   }
   function startNotices() {
+    if (window.ContactUI) ContactUI.init({ info: () => api("/api/contacts"), one: n => api(`/api/contact?name=${encodeURIComponent(n)}`) });
     ntCheck();
     setInterval(() => { if (!document.hidden) ntCheck(); }, 120000);
     document.addEventListener("visibilitychange", () => {   // opened again from the home screen: remind again
