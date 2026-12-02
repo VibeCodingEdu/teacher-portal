@@ -190,7 +190,7 @@
       }
       const modes = [["day", "יום"], ["hour", "שעה"], ["week", "שבוע"]];
       if (data.canEdit && api) modes.push(["admin", "ניהול"]);
-      if (st.mode === "admin") { body.replaceChildren(); admin(body, api); }
+      if (st.mode === "admin") { body.replaceChildren(); admin(body, api, { only: "duty" }); }
       root.replaceChildren(h("div.dv", null,
         h("div.dv-seg", { role: "group", "aria-label": "תצוגה" }, modes.map(([k, t]) =>
           h("button", { type: "button", "aria-pressed": String(st.mode === k), on: { click: () => { st.mode = k; paint(); } } }, t))), body));
@@ -312,7 +312,7 @@
 
   // opts.only = "cal": just the calendar (inside the diary / the timetable); opts.onChange runs after every save
   function admin(root, api, opts = {}) {
-    const st = { tab: "cal", d: null, day: 0, past: false, edit: null, slots: null, dirty: false, ask: null };
+    const st = { tab: opts.only === "duty" ? "duty" : "cal", d: null, day: 0, past: false, edit: null, slots: null, dirty: false, ask: null };
     const status = h("div.ad-status", { role: "status" });
     const say = (t, err) => { status.textContent = t; status.classList.toggle("bad", !!err); };
     const stamp = u => u ? h("div.ad-stamp", null, `עודכן לאחרונה על ידי ${u.by}, ${u.at}`) : null;
@@ -403,8 +403,8 @@
         stamp(st.d.dutyUpdated));
     }
     function paint() {
-      const only = opts.only === "cal";
-      const body = only || st.tab === "cal" ? calView() : dutyView();
+      const only = opts.only === "cal" || opts.only === "duty";
+      const body = st.tab === "cal" ? calView() : dutyView();
       root.replaceChildren(h("div.ad", null,
         only ? null : h("div.dv-seg", { role: "group", "aria-label": "מה לנהל" }, [["cal", "לוח שנה"], ["duty", "תורנות חצר"]].map(([k, t]) =>
           h("button", { type: "button", "aria-pressed": String(st.tab === k), on: { click: () => { if (st.tab === "duty" && st.dirty && !confirm("יש שינויים בטבלה שלא נשמרו. לעבור בלי לשמור?")) return; st.tab = k; st.slots = clone(st.d.slots); st.dirty = false; paint(); } } }, t))),
@@ -437,7 +437,8 @@
     paint();
   }
 
-  window.DutyUI = { notices, view, mine, calendar: (root, api, onChange) => admin(root, api, { only: "cal", onChange }) };
+  window.DutyUI = { notices, view, mine, calendar: (root, api, onChange) => admin(root, api, { only: "cal", onChange }),
+    duty: (root, api, onChange) => admin(root, api, { only: "duty", onChange }) };
 
   // ── message to a teacher (WhatsApp / SMS): a button next to a teacher in the assignment lists ──────────────
   // The sheet (tab "מורים", columns G, H) holds the numbers; the bot keeps them. A page learns only WHO can be reached

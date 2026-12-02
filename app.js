@@ -373,7 +373,7 @@
       res = await fetch(CFG.botUrl + "/diary", { method: "POST", body: JSON.stringify({ dt: c.dt, op, ...extra }) });
     }
     const q = await res.json().catch(() => ({}));
-    if (!res.ok || q.ok === false) throw new Error("הבוט לא ענה. נסו שוב בעוד רגע");
+    if (!res.ok || q.ok === false) throw new Error(/[א-ת]/.test(q.error || "") ? q.error : "הבוט לא ענה. נסו שוב בעוד רגע");
     return q;
   }
   const b64u = s => { const p = "=".repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, c => c.charCodeAt(0)); };
@@ -454,9 +454,44 @@
       [["שמירה", save, "primary"], on ? ["כיבוי ההתראות בטלפון הזה", pushOff, "danger-fill"] : null, ["ביטול", null, ""]].filter(Boolean));
   }
 
+  // Management of the school calendar and the duty table (Mendy and Avi). On a phone it is reached from the user's name.
+  let canAdmin = null;
+  async function checkAdmin() {
+    if (canAdmin !== null || !teacher || DEMO || !CFG.botUrl || !(office || diaryOn)) return;
+    canAdmin = false;
+    try { canAdmin = !!(await botCall("calendar")).canEdit; } catch (e) { canAdmin = null; return; }
+    if (canAdmin) setWho();
+  }
+  function adminSheet(title, kind) {
+    const body = h("div.adm-body");
+    const back = h("div.modal-back", { role: "presentation" });
+    const close = () => { back.remove(); document.removeEventListener("keydown", esc); };
+    const esc = e => { if (e.key === "Escape") close(); };
+    back.append(h("div.modal.picker.adm-sheet", { role: "dialog", "aria-modal": "true", "aria-label": title },
+      h("div.adm-head", null, h("h3", null, title), h("button.btn", { type: "button", on: { click: close } }, "סגירה")), body));
+    back.addEventListener("click", e => { if (e.target === back) close(); });
+    document.addEventListener("keydown", esc);
+    document.body.append(back);
+    const api = { admin: () => botCall("admin"), save: (op, p) => botCall(op, p) };
+    DutyUI[kind](body, api);
+  }
+  function adminMenu() {
+    const back = h("div.modal-back", { role: "presentation" });
+    const close = () => back.remove();
+    const item = (t, fn) => h("button.btn.wide", { type: "button", on: { click: () => { close(); fn(); } } }, t);
+    back.append(h("div.modal", { role: "dialog", "aria-modal": "true", "aria-label": "ניהול" },
+      h("h3", null, "ניהול"),
+      h("div.adm-menu", null, item("ניהול לוח שנה", () => adminSheet("ניהול לוח שנה", "calendar")), item("ניהול תורנויות", () => adminSheet("ניהול תורנויות חצר", "duty")),
+        h("button.btn.ghost.wide", { type: "button", on: { click: close } }, "סגירה"))));
+    back.addEventListener("click", e => { if (e.target === back) close(); });
+    document.body.append(back);
+  }
   function setWho() {
     paintBell();
-    put($("#who"), ...(teacher ? [h("span", null, teacher), h("button", { on: { click: logout } }, "יציאה")] : []));
+    checkAdmin();
+    const phone = matchMedia("(max-width: 760px)").matches;
+    put($("#who"), ...(teacher ? [canAdmin && phone ? h("button.who-name", { type: "button", "aria-haspopup": "dialog", on: { click: adminMenu } }, teacher, " ▾") : h("span", null, teacher),
+      h("button", { on: { click: logout } }, "יציאה")] : []));
     const b = brandOf(), el = document.querySelector(".brand span");
     if (el) el.textContent = b;
     document.title = b;
@@ -465,7 +500,7 @@
     document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", tz ? "apple-touch-icon-tzurit.png" : "apple-touch-icon.png");
     document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", b);
   }
-  function logout() { $("#topTabs").replaceChildren(); token = teacher = null; office = false; officeBt = ""; diaryOn = false; store.del("tp_bt"); store.del("tp_diary"); store.del("tp_token"); store.del("tp_teacher"); store.del("tp_office"); pref.del("fl"); pref.del("filt"); pref.del("sf"); setWho(); showLogin(); }
+  function logout() { $("#topTabs").replaceChildren(); canAdmin = null; token = teacher = null; office = false; officeBt = ""; diaryOn = false; store.del("tp_bt"); store.del("tp_diary"); store.del("tp_token"); store.del("tp_teacher"); store.del("tp_office"); pref.del("fl"); pref.del("filt"); pref.del("sf"); setWho(); showLogin(); }
 
   function showLogin(msg = "") {
     onHome = false;
