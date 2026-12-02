@@ -445,6 +445,7 @@
   }
 
   async function loadSummary() {
+    if (window.PX_LOAD) await window.PX_LOAD();      // the principal: thresholds are kept on the bot
     const bar = $("#sumBar"), out = $("#sumOut");
     if (!sm.form) {
       out.replaceChildren(loading("טוען את הכיתות שלך…"));
@@ -694,7 +695,7 @@
     const subjCard = subjects.length > 1 ? h("section.sm-card", null, h("h3", null, "לפי מקצוע"), bars(subjects, Math.max(...subjects.map(x => x[1])))) : null;
 
     // students: alphabetical, never ordered by severity; a flag over the threshold
-    const flagOf = r => !partial && r.bad && (r.l ? r.bad / r.l * 100 >= sm.pct : r.bad >= 5);
+    const flagOf = r => !partial && r.bad && (r.l ? r.bad / r.l * 100 >= sm.pct : r.bad >= (window.PX_N || 5));
     const rows = D.students.filter(s => !F.c || s.c === F.c).map(s => {
       const mine = ev.filter(e => e.s === s.s && e.c === s.c);
       const bad = mine.filter(e => !T_GOOD.has(e.t)).length;
@@ -706,6 +707,7 @@
     const pctIn = h("input.input.sm-pct", { type: "number", inputmode: "numeric", min: 1, max: 100, value: sm.pct, "aria-label": "אחוז סף", disabled: partial, on: { input: e => {
       const v = Math.round(Number(e.target.value)); if (!(v >= 1 && v <= 100)) return;
       sm.pct = v; try { localStorage.setItem("sumPct", v); } catch (x) { /* no storage */ }
+      if (window.PX_SAVE_PCT) window.PX_SAVE_PCT(v);
       clearTimeout(pctT); pctT = setTimeout(() => { paintSum(); const n = document.querySelector(".sm-pct"); if (n) { n.focus(); n.select?.(); } }, 350); } } });
     const haveLessons = rows.some(r => r.l > 0), nFlag = rows.filter(flagOf).length;
     const pctOn = haveLessons && !partial;
