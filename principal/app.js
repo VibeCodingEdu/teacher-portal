@@ -3733,65 +3733,77 @@
   }
 
   // ── before a talk with a teacher ──
+  /** A piece of a sheet that fills in when its own data arrives, so a slow report holds up only its own card.
+      A failed read reaches draw() as { error }. */
+  function fwLater(wait, draw, holder) {
+    Promise.all(wait.map(p => p.catch(e => ({ error: e.message })))).then(got => { const node = draw(...got); if (node) holder.replaceWith(node); else holder.remove(); });
+    return holder;
+  }
+  const fwCardWait = title => rdCard(title, null, loading());
+
   function fwTeacher(name, S = { per: "month" }) {
-    const body = h("div", null, loading("אוסף את הנתונים…"));
+    const body = h("div");
     const [from, to] = rdRange(S);
     const close = fwSheet(name, "לפני שיחה", null,
       h("div", null, rdPeriod(S, () => { close(); fwTeacher(name, S); }), body), "teacher", "teacherCard");
-    const safe = p => p.catch(e => ({ error: e.message }));
-    Promise.all([safe(api(`/api/dashboard?from=${from}&to=${to}`)), safe(rdGet("fill", from, to)), safe(rdGet("taught", from, to)), safe(fwMine()), safe(fwEvents().then(events => ({ events })))]).then(([D, F, T, M, E]) => {
-      const err = x => h("div.muted", null, x.error);
-      const days = (D.days || []).filter(x => x.t === name).sort((a, b) => b.d.localeCompare(a.d));
-      const les = (F.lessons || []).filter(x => x.t === name), miss = les.filter(x => !x.ok);
-      const taught = (T.lessons || []).filter(x => x.t === name).sort((a, b) => b.d.localeCompare(a.d) || b.h - a.h).slice(0, 10);
-      const ev = (E.events || []).filter(e => e.u === name && e.d >= from && e.d <= to).sort((a, b) => b.d.localeCompare(a.d) || b.h - a.h);
-      const kinds = rdGroup(ev, e => e.t).sort((a, b) => b[1].length - a[1].length);
-      const noted = ev.filter(e => e.note);
-      const sent = (M.sent || []).filter(x => x.t === name && x.d >= from && x.d <= to).reverse();
-      put(body,
-        h("div.rd-kpis", null, rdKpi(D.error ? "–" : days.length, "ימי היעדרות"), 
-          rdKpi(les.length ? rdPct(les.length - miss.length, les.length) + "%" : "–", "מילוי יומנים"), rdKpi(F.error ? "–" : miss.length, "דוחות שלא מולאו")),
-        h("div.rd-grid", null,
-          rdCard("היעדרויות", String(days.length), D.error ? err(D) : days.length ? rdList(days.map(x => [rdLong(x.d), x.r || "ללא סיבה", x.k ? "יש אישור" : ""].filter(Boolean).join(" · "))) : h("div.muted", null, "אין")),
-          rdCard("דוחות שלא מולאו", String(miss.length), F.error ? err(F) : miss.length ? rdList(miss.slice().sort((a, b) => b.d.localeCompare(a.d) || a.h - b.h).map(x => `${rdLong(x.d)} · שעה ${x.h} · ${[plainCls(x.c), x.m].filter(Boolean).join(" · ")}`)) : h("div.muted", null, "אין"),
-            F.canRemind && miss.length ? h("button.btn.ghost.small", { type: "button", on: { click: () => rdRemind(name, miss) } }, "שליחת תזכורת") : null)),
-        rdCard("אירועים בשיעורים", E.error ? null : String(ev.length), E.error ? err(E) : kinds.length ? rdList(kinds.map(([t, l]) => `${t}: ${l.length}`)) : h("div.muted", null, "לא נרשמו")),
-        rdCard("הערות שנכתבו על אירועים", E.error ? null : String(noted.length), E.error ? err(E) : noted.length ? h("div.fw-scroll", null, rdList(noted.map(e => `${rdLong(e.d)} · ${e.s} · ${e.c} · ${e.t} · ${e.note}`))) : h("div.muted", null, "אין")),
-        exRecent("u", name, [from, to]),
-        rdCard("מה לימד לאחרונה", null, T.error ? err(T) : taught.length ? rdList(taught.map(x => `${rdLong(x.d)} · ${[plainCls(x.c), x.m, x.topic].filter(Boolean).join(" · ")}`)) : h("div.muted", null, "אין דיווחים")),
-        sent.length ? rdCard("תזכורות שנשלחו", String(sent.length), rdList(sent.map(x => `${rdLong(x.d)} · ${x.subject}`))) : null,
-        h("section.rd-card.fw-private", null, h("header", null, h("h3", null, "הפתקים שלי")), fwNotes(name)));
-    });
+    const err = x => h("div.muted", null, x.error);
+    // asked in this order on purpose: the bot reads Smart School one request at a time, so the quick reports go first
+    const D = api(`/api/dashboard?from=${from}&to=${to}`), F = rdGet("fill", from, to), E = fwEvents().then(events => ({ events })), M = fwMine();
+    const days = d => (d.days || []).filter(x => x.t === name).sort((a, b) => b.d.localeCompare(a.d));
+    const les = f => (f.lessons || []).filter(x => x.t === name);
+    const ev = e => (e.events || []).filter(x => x.u === name && x.d >= from && x.d <= to).sort((a, b) => b.d.localeCompare(a.d) || b.h - a.h);
+    const kpi = (wait, title, value) => fwLater([wait], x => rdKpi(x.error ? "–" : value(x), title), rdKpi("…", title));
+    const exams = exRecent("u", name, [from, to]);
+    const T = rdGet("taught", from, to);
+    put(body,
+      h("div.rd-kpis", null, kpi(D, "ימי היעדרות", d => days(d).length),
+        kpi(F, "מילוי יומנים", f => les(f).length ? rdPct(les(f).filter(x => x.ok).length, les(f).length) + "%" : "–"),
+        kpi(F, "דוחות שלא מולאו", f => les(f).filter(x => !x.ok).length)),
+      h("div.rd-grid", null,
+        fwLater([D], d => rdCard("היעדרויות", String(days(d).length), d.error ? err(d) : days(d).length ? rdList(days(d).map(x => [rdLong(x.d), x.r || "ללא סיבה", x.k ? "יש אישור" : ""].filter(Boolean).join(" · "))) : h("div.muted", null, "אין")), fwCardWait("היעדרויות")),
+        fwLater([F], f => { const miss = les(f).filter(x => !x.ok);
+          return rdCard("דוחות שלא מולאו", String(miss.length), f.error ? err(f) : miss.length ? rdList(miss.slice().sort((a, b) => b.d.localeCompare(a.d) || a.h - b.h).map(x => `${rdLong(x.d)} · שעה ${x.h} · ${[plainCls(x.c), x.m].filter(Boolean).join(" · ")}`)) : h("div.muted", null, "אין"),
+            f.canRemind && miss.length ? h("button.btn.ghost.small", { type: "button", on: { click: () => rdRemind(name, miss) } }, "שליחת תזכורת") : null); }, fwCardWait("דוחות שלא מולאו"))),
+      fwLater([E], e => { const kinds = rdGroup(ev(e), x => x.t).sort((a, b) => b[1].length - a[1].length);
+        return rdCard("אירועים בשיעורים", e.error ? null : String(ev(e).length), e.error ? err(e) : kinds.length ? rdList(kinds.map(([t, l]) => `${t}: ${l.length}`)) : h("div.muted", null, "לא נרשמו")); }, fwCardWait("אירועים בשיעורים")),
+      fwLater([E], e => { const noted = ev(e).filter(x => x.note);
+        return rdCard("הערות שנכתבו על אירועים", e.error ? null : String(noted.length), e.error ? err(e) : noted.length ? h("div.fw-scroll", null, rdList(noted.map(x => `${rdLong(x.d)} · ${x.s} · ${x.c} · ${x.t} · ${x.note}`))) : h("div.muted", null, "אין")); }, fwCardWait("הערות שנכתבו על אירועים")),
+      exams,
+      fwLater([T], t => { const taught = (t.lessons || []).filter(x => x.t === name).sort((a, b) => b.d.localeCompare(a.d) || b.h - a.h).slice(0, 10);
+        return rdCard("מה לימד לאחרונה", null, t.error ? err(t) : taught.length ? rdList(taught.map(x => `${rdLong(x.d)} · ${[plainCls(x.c), x.m, x.topic].filter(Boolean).join(" · ")}`)) : h("div.muted", null, "אין דיווחים")); }, fwCardWait("מה לימד לאחרונה")),
+      fwLater([M], m => { const sent = (m.sent || []).filter(x => x.t === name && x.d >= from && x.d <= to).reverse();
+        return sent.length ? rdCard("תזכורות שנשלחו", String(sent.length), rdList(sent.map(x => `${rdLong(x.d)} · ${x.subject}`))) : null; }, h("div")),
+      fwLater([M], () => h("section.rd-card.fw-private", null, h("header", null, h("h3", null, "הפתקים שלי")), fwNotes(name)), fwCardWait("הפתקים שלי")));
   }
 
   // ── a visit to a class ──
   function fwClass(cls, S = { per: "month" }) {
-    const body = h("div", null, loading("אוסף את הנתונים…"));
+    const body = h("div");
     const [from, to] = rdRange(S);
     const close = fwSheet(cls, "כניסה לכיתה · לפני ביקור", null, body, "cls", "classCard");
-    const safe = p => p.catch(e => ({ error: e.message }));
     const today = fwToday();
-    Promise.all([safe(rdGet("taught", from, to)), safe(rdGet("fill", today, today)), safe(fwEvents().then(events => ({ events })))]).then(([T, F, E]) => {
-      const mine = x => plainCls(x.c) === cls;
-      const err = x => h("div.muted", null, x.error);
-      const now = (F.lessons || []).filter(mine).sort((a, b) => a.h - b.h);
-      const away = rdGroup((E.events || []).filter(e => e.c === cls && e.d === today && (e.t === "חיסור" || e.t === "איחור")), e => e.s).sort((a, b) => rdHe(a[0], b[0]));
-      const subjects = rdGroup((T.lessons || []).filter(mine), x => x.m || "ללא מקצוע").sort((a, b) => rdHe(a[0], b[0]));
-      put(body,
-        h("div.rd-grid", null,
-          rdCard("השיעורים היום", null, F.error ? err(F) : now.length ? rdList(now.map(x => `שעה ${x.h} · ${x.m} · ${x.t}${x.ok ? "" : " · לא דווח"}`)) : h("div.muted", null, "אין שיעורים בדוח של היום")),
-          rdCard("חיסורים ואיחורים היום", "כפי שדווח עד עכשיו", E.error ? err(E) : away.length ? rdList(away.map(([s, l]) => `${s} · ${l.sort((a, b) => a.h - b.h).map(e => `${e.t} שעה ${e.h}`).join(", ")}`)) : h("div.muted", null, "לא דווחו"))),
-        rdPeriod(S, () => { close(); fwClass(cls, S); }),
-        exRecent("c", cls, [from, to]),
-        T.error ? err(T) : rdCard("מה נלמד", null, subjects.length ? subjects.map(([m, l]) => {
+    const mine = x => plainCls(x.c) === cls;
+    const err = x => h("div.muted", null, x.error);
+    const F = rdGet("fill", today, today), E = fwEvents().then(events => ({ events }));
+    const exams = exRecent("c", cls, [from, to]);
+    const T = rdGet("taught", from, to);
+    put(body,
+      h("div.rd-grid", null,
+        fwLater([F], f => { const now = (f.lessons || []).filter(mine).sort((a, b) => a.h - b.h);
+          return rdCard("השיעורים היום", null, f.error ? err(f) : now.length ? rdList(now.map(x => `שעה ${x.h} · ${x.m} · ${x.t}${x.ok ? "" : " · לא דווח"}`)) : h("div.muted", null, "אין שיעורים בדוח של היום")); }, fwCardWait("השיעורים היום")),
+        fwLater([E], e => { const away = rdGroup((e.events || []).filter(x => x.c === cls && x.d === today && (x.t === "חיסור" || x.t === "איחור")), x => x.s).sort((a, b) => rdHe(a[0], b[0]));
+          return rdCard("חיסורים ואיחורים היום", "כפי שדווח עד עכשיו", e.error ? err(e) : away.length ? rdList(away.map(([s, l]) => `${s} · ${l.sort((a, b) => a.h - b.h).map(x => `${x.t} שעה ${x.h}`).join(", ")}`)) : h("div.muted", null, "לא דווחו")); }, fwCardWait("חיסורים ואיחורים היום"))),
+      rdPeriod(S, () => { close(); fwClass(cls, S); }),
+      exams,
+      fwLater([T], t => { const subjects = rdGroup((t.lessons || []).filter(mine), x => x.m || "ללא מקצוע").sort((a, b) => rdHe(a[0], b[0]));
+        return t.error ? err(t) : rdCard("מה נלמד", null, subjects.length ? subjects.map(([m, l]) => {
           l.sort((a, b) => b.d.localeCompare(a.d) || b.h - a.h);
           return h("details.rd-fold.fw-subj", null,
             h("summary", null, h("b", null, m), h("span", null, l[0].topic || "ללא נושא"), h("small", null, `${rdShort(l[0].d)} · ${l.length} שיעורים`)),
             h("div", null, l.map(x => h("div.fw-lesson", null,
               h("div.fw-date", null, h("b", null, rdShort(x.d)), h("small", null, `${dayName(x.d)} · ${dm(x.d)}`)),
-              h("div", null, h("b", null, x.topic || "ללא נושא"), x.hw ? h("span.fw-hw", null, "שיעורי בית: " + x.hw) : null, h("small", null, [x.t, x.h ? `שעה ${x.h}` : ""].filter(Boolean).join(" · "))))))); }) : h("div.muted", null, "אין דיווחים")),
-        h("section.rd-card.fw-private", null, h("header", null, h("h3", null, "הפתקים שלי")), fwNotes(cls)));
-    });
+              h("div", null, h("b", null, x.topic || "ללא נושא"), x.hw ? h("span.fw-hw", null, "שיעורי בית: " + x.hw) : null, h("small", null, [x.t, x.h ? `שעה ${x.h}` : ""].filter(Boolean).join(" · "))))))); }) : h("div.muted", null, "אין דיווחים")); }, fwCardWait("מה נלמד")),
+      h("section.rd-card.fw-private", null, h("header", null, h("h3", null, "הפתקים שלי")), fwNotes(cls)));
   }
   const fwOpenBtn = (by, name) => by === "t" || by === "c" ? h("button.btn.ghost.small.fw-open", { type: "button", on: { click: e => { e.stopPropagation(); (by === "t" ? fwTeacher : fwClass)(name); } } }, by === "t" ? "לפני שיחה עם המורה" : "כניסה לכיתה") : null;
 
