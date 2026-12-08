@@ -567,10 +567,14 @@
         h("button", { type: "button", "aria-label": `הסרת ${o.label}`, on: { click: () => { sm.picked.delete(o.id); paintSumBar(); smRefresh(); } } }, icon("close"))); }),
       picked.length > 6 ? h("span.smx-pc.more", null, `+${picked.length - 6}`) : null,
       picked.length > 1 ? h("button.smx-clear", { type: "button", on: { click: () => { sm.picked.clear(); paintSumBar(); smRefresh(true); } } }, "ניקוי") : null);
+    const now = todayISO();
+    const quick = window.NO_COVER_RANK ? [["week", "השבוע", weekKey(now)], ["cal", "החודש", now.slice(0, 8) + "01"], ["d30", "30 יום", addDays(now, -29)], ["year", "מתחילת השנה", schoolYearStart()]]
+      .map(([k, t, a]) => h("button.chip", { type: "button", class: sm.quick === k ? "on" : "", on: { click: () => { sm.quick = k; sm.custom = true; sm.from = a; sm.to = now; paintSumBar(); smRefresh(); } } }, t)) : [];
     const chips = f.divisions.map(d => h("button.chip", { type: "button", class: !sm.custom && sm.div === d.id ? "on" : "", on: { click: () => {
-      sm.custom = false; sm.div = d.id; sm.from = fromDmy(d.from); sm.to = fromDmy(d.to); paintSumBar(); smRefresh(); } } }, d.label));
-    chips.push(h("button.chip", { type: "button", class: sm.custom ? "on" : "", on: { click: () => { sm.custom = true; paintSumBar(); } } }, "תאריכים"));
-    const dates = sm.custom ? dateRange({ from: sm.from, to: sm.to, onApply: (a, b) => { sm.from = a; sm.to = b; paintSumBar(); smRefresh(); } }) : null;
+      sm.quick = ""; sm.custom = false; sm.div = d.id; sm.from = fromDmy(d.from); sm.to = fromDmy(d.to); paintSumBar(); smRefresh(); } } }, d.label));
+    chips.push(h("button.chip", { type: "button", class: sm.custom && !sm.quick ? "on" : "", on: { click: () => { sm.quick = ""; sm.custom = true; paintSumBar(); } } }, "תאריכים"));
+    chips.unshift(...quick);
+    const dates = sm.custom && !sm.quick ? dateRange({ from: sm.from, to: sm.to, onApply: (a, b) => { sm.from = a; sm.to = b; paintSumBar(); smRefresh(); } }) : null;
     const go = h("span.smx-status", { id: "sumStatus", role: "status", hidden: !sm.busy }, sm.busy);
     bar.replaceChildren(...[h("div.smx-pick", null, pick, go), picked.length ? sel : null, h("div.chips", null, chips), dates].filter(Boolean));
   }
@@ -959,6 +963,7 @@
     const t = todayISO();
     if (k === "week") return [weekKey(t), t];
     if (k === "month") return monthRange(0);
+    if (k === "d30") return [addDays(t, -29), t];
     if (k === "prev") return monthRange(-1);
     if (k === "year") return [schoolYearStart(), t];
     if (k === "all") return [schoolYearStart(), `${Number(schoolYearStart().slice(0, 4)) + 1}-06-30`];
@@ -975,7 +980,7 @@
     const chip = (k, t) => h("button.chip", { type: "button", class: db.range === k ? "on" : "", on: { click: () => {
       db.range = k; db.focus = null; if (k !== "custom") [db.from, db.to] = dashRange(k); db.data = null; paintDashBar(); if (k !== "custom") fetchDash(); } } }, t);
     const dates = db.range === "custom" ? dateRange({ from: db.from, to: db.to, onApply: (a, b) => { db.from = a; db.to = b; db.data = null; paintDashBar(); fetchDash(); } }) : null;
-    put(bar, h("div.chips", null, db.def ? chip("week", "השבוע") : null, chip("month", "החודש"), chip("prev", "חודש קודם"), chip("year", "מתחילת השנה"), chip("all", "כל השנה"), chip("custom", "תאריכים")), dates,
+    put(bar, h("div.chips", null, db.def ? chip("week", "השבוע") : null, chip("month", "החודש"), db.def ? chip("d30", "30 יום") : null, chip("prev", "חודש קודם"), chip("year", "מתחילת השנה"), chip("all", "כל השנה"), chip("custom", "תאריכים")), dates,
       db.busy ? h("span.smx-status", { role: "status" }, "מעדכן…") : null);
   }
   async function fetchDash() {

@@ -591,10 +591,14 @@
         h("button", { type: "button", "aria-label": `הסרת ${o.label}`, on: { click: () => { sm.picked.delete(o.id); paintSumBar(); smRefresh(); } } }, icon("close"))); }),
       picked.length > 6 ? h("span.smx-pc.more", null, `+${picked.length - 6}`) : null,
       picked.length > 1 ? h("button.smx-clear", { type: "button", on: { click: () => { sm.picked.clear(); paintSumBar(); smRefresh(true); } } }, "ניקוי") : null);
+    const now = todayISO();
+    const quick = window.NO_COVER_RANK ? [["week", "השבוע", weekKey(now)], ["cal", "החודש", now.slice(0, 8) + "01"], ["d30", "30 יום", addDays(now, -29)], ["year", "מתחילת השנה", schoolYearStart()]]
+      .map(([k, t, a]) => h("button.chip", { type: "button", class: sm.quick === k ? "on" : "", on: { click: () => { sm.quick = k; sm.custom = true; sm.from = a; sm.to = now; paintSumBar(); smRefresh(); } } }, t)) : [];
     const chips = f.divisions.map(d => h("button.chip", { type: "button", class: !sm.custom && sm.div === d.id ? "on" : "", on: { click: () => {
-      sm.custom = false; sm.div = d.id; sm.from = fromDmy(d.from); sm.to = fromDmy(d.to); paintSumBar(); smRefresh(); } } }, d.label));
-    chips.push(h("button.chip", { type: "button", class: sm.custom ? "on" : "", on: { click: () => { sm.custom = true; paintSumBar(); } } }, "תאריכים"));
-    const dates = sm.custom ? dateRange({ from: sm.from, to: sm.to, onApply: (a, b) => { sm.from = a; sm.to = b; paintSumBar(); smRefresh(); } }) : null;
+      sm.quick = ""; sm.custom = false; sm.div = d.id; sm.from = fromDmy(d.from); sm.to = fromDmy(d.to); paintSumBar(); smRefresh(); } } }, d.label));
+    chips.push(h("button.chip", { type: "button", class: sm.custom && !sm.quick ? "on" : "", on: { click: () => { sm.quick = ""; sm.custom = true; paintSumBar(); } } }, "תאריכים"));
+    chips.unshift(...quick);
+    const dates = sm.custom && !sm.quick ? dateRange({ from: sm.from, to: sm.to, onApply: (a, b) => { sm.from = a; sm.to = b; paintSumBar(); smRefresh(); } }) : null;
     const go = h("span.smx-status", { id: "sumStatus", role: "status", hidden: !sm.busy }, sm.busy);
     bar.replaceChildren(...[h("div.smx-pick", null, pick, go), picked.length ? sel : null, h("div.chips", null, chips), dates].filter(Boolean));
   }
@@ -983,6 +987,7 @@
     const t = todayISO();
     if (k === "week") return [weekKey(t), t];
     if (k === "month") return monthRange(0);
+    if (k === "d30") return [addDays(t, -29), t];
     if (k === "prev") return monthRange(-1);
     if (k === "year") return [schoolYearStart(), t];
     if (k === "all") return [schoolYearStart(), `${Number(schoolYearStart().slice(0, 4)) + 1}-06-30`];
@@ -999,7 +1004,7 @@
     const chip = (k, t) => h("button.chip", { type: "button", class: db.range === k ? "on" : "", on: { click: () => {
       db.range = k; db.focus = null; if (k !== "custom") [db.from, db.to] = dashRange(k); db.data = null; paintDashBar(); if (k !== "custom") fetchDash(); } } }, t);
     const dates = db.range === "custom" ? dateRange({ from: db.from, to: db.to, onApply: (a, b) => { db.from = a; db.to = b; db.data = null; paintDashBar(); fetchDash(); } }) : null;
-    put(bar, h("div.chips", null, db.def ? chip("week", "השבוע") : null, chip("month", "החודש"), chip("prev", "חודש קודם"), chip("year", "מתחילת השנה"), chip("all", "כל השנה"), chip("custom", "תאריכים")), dates,
+    put(bar, h("div.chips", null, db.def ? chip("week", "השבוע") : null, chip("month", "החודש"), db.def ? chip("d30", "30 יום") : null, chip("prev", "חודש קודם"), chip("year", "מתחילת השנה"), chip("all", "כל השנה"), chip("custom", "תאריכים")), dates,
       db.busy ? h("span.smx-status", { role: "status" }, "מעדכן…") : null);
   }
   async function fetchDash() {
@@ -2945,7 +2950,13 @@
   function rdGet(what, from, to) {
     const k = what + from + to, hit = rdData[k];
     if (hit && Date.now() - hit.at < 240000) return hit.promise;
-    const promise = api(`/api/reports?what=${what}&from=${from}&to=${to}`);
+    const one = (a, b) => api(`/api/reports?what=${what}&from=${a}&to=${b}`);
+    // "what was taught" is read day by day and answers up to 45 days at a time: a longer period is asked in pieces
+    const promise = what !== "taught" ? one(from, to) : (async () => {
+      let lessons = [];
+      for (let a = from; a <= to; a = addDays(a, 45)) { const end = addDays(a, 44); lessons = lessons.concat((await one(a, end < to ? end : to)).lessons); }
+      return { lessons };
+    })();
     rdData[k] = { at: Date.now(), promise };
     promise.catch(() => delete rdData[k]);
     return promise;
@@ -2955,6 +2966,7 @@
     if (S.per === "custom") return S.from <= S.to ? [S.from, S.to] : [S.to, S.from];
     if (S.per === "week") a.setDate(t.getDate() - t.getDay());
     if (S.per === "month") a.setDate(t.getDate() - 29);
+    if (S.per === "cal") a.setDate(1);
     if (S.per === "year") return [rdYearStart(), pxIso(t)];
     return [pxIso(a), pxIso(t)];
   }
@@ -3087,7 +3099,15 @@
       box.replaceChildren(h("div.empty-state", null, err.message, h("div", null, h("button.btn", { type: "button", on: { click: reload } }, "ניסיון נוסף"))));
     });
   }
-  const RD_PERIODS = [["today", "היום"], ["week", "השבוע"], ["month", "30 יום"], ["year", "מתחילת השנה"], ["custom", "טווח"]];
+  const RD_SPAN = [["week", "השבוע"], ["cal", "החודש"], ["month", "30 יום"], ["year", "מתחילת השנה"], ["custom", "תאריכים"]];
+  const RD_PERIODS = [["today", "היום"], ...RD_SPAN];
+  const rdSpanName = S => { const [a, b] = rdRange(S); return `${rdShort(a)} – ${rdShort(b)} · ${dm(a)}–${dm(b)}`; };
+  /** The period choice of a card or a screen that has no filter bar. S = { per, from, to }. */
+  function rdPeriod(S, changed) {
+    const pick = k => { if (k === "custom") [S.from, S.to] = rdRange(S); S.per = k; changed(); };
+    return h("div.rd-line.rd-period", null, h("div.seg-scroll", null, rdChips(RD_SPAN, S.per, pick)),
+      S.per === "custom" ? dateRange({ from: S.from, to: S.to, cls: "rd-dates", labels: ["מ־", "עד"], onApply: (x, y) => { S.from = x; S.to = y; changed(); } }) : h("span.rd-span", null, rdSpanName(S)));
+  }
 
   /** The reminder to one teacher: the manager reads and edits everything, and only the button here sends it. */
   function rdRemind(teacher, missing) {
@@ -3164,8 +3184,9 @@
 
   // ── lesson events ──
   const rdEventLine = (e, who) => [rdLong(e.d), `שעה ${e.h}`, e.t + (e.j ? " (מוצדק)" : ""), who ? e.s : null, e.m, e.u, e.note].filter(Boolean).join(" · ");
-  /** The student card: everything about one student since the beginning of the year. */
-  function rdStudent(list) {
+  /** The student card: everything about one student, in the chosen period. */
+  function rdStudent(whole, S = { per: "year" }) {
+    const [a, b] = rdRange(S), list = whole.filter(e => e.d >= a && e.d <= b), who = whole[0];
     const n = t => list.filter(e => e.t === t).length;
     const week = iso => { const d = parseISO(iso); d.setDate(d.getDate() - d.getDay()); return pxIso(d); };
     const weeks = rdGroup(list.filter(e => e.t === "חיסור" || e.t === "איחור"), e => week(e.d)).sort((x, y) => x[0].localeCompare(y[0]));
@@ -3174,9 +3195,10 @@
     const key = e => { if (e.key === "Escape") close(); };
     const shut = h("button.btn.ghost.small", { type: "button", on: { click: close } }, "סגירה");
     const modal = h("div.rd-modal", { on: { click: e => { if (e.target === modal) close(); } } },
-      h("div.rd-sheet", { role: "dialog", "aria-modal": "true", "aria-label": list[0].s },
-        h("header", null, h("div", null, h("h2", null, list[0].s), h("small", null, `${list[0].c} · מתחילת השנה`)),
+      h("div.rd-sheet", { role: "dialog", "aria-modal": "true", "aria-label": who.s },
+        h("header", null, h("div", null, h("h2", null, who.s), h("small", null, who.c)),
           h("div.rd-line", null, h("button.btn.ghost.small", { type: "button", on: { click: () => window.print() } }, "הדפסה / PDF"), shut)),
+        rdPeriod(S, () => { close(); rdStudent(whole, S); }),
         h("div.rd-kpis", null, rdKpi(n("חיסור"), "חיסורים"), rdKpi(n("איחור"), "איחורים"), rdKpi(n("הפרעה"), "הפרעות"), rdKpi(n("חיזוק חיובי"), "חיזוקים")),
         rdCard("חיסורים ואיחורים לפי שבוע", null, rdColumns([{ name: "חיסורים", cls: "s1" }, { name: "איחורים", cls: "s2" }],
           weeks.map(([d, l]) => ({ label: dm(d), tip: `שבוע ${rdShort(d)}: ${l.filter(e => e.t === "חיסור").length} חיסורים, ${l.filter(e => e.t === "איחור").length} איחורים`, values: [l.filter(e => e.t === "חיסור").length, l.filter(e => e.t === "איחור").length] })))),
@@ -3295,7 +3317,7 @@
       const count = l => [l.length, new Set(l.map(x => x.t)).size, new Set(l.map(x => x.c)).size, l.filter(x => x.hw).length, l.filter(ttOff).length];
       const now = count(rows), old = was && count(was);
       const top = [
-        rdBar("taught", [["today", "היום"], ["week", "השבוע"], ["month", "30 יום"], ["custom", "טווח"]], [["c", "כל הכיתות"], ["m", "כל המקצועות"], ["T", "כל המורים"]], D.lessons, redraw, reload,
+        rdBar("taught", RD_PERIODS, [["c", "כל הכיתות"], ["m", "כל המקצועות"], ["T", "כל המורים"]], D.lessons, redraw, reload,
           () => rows.map(x => ({ "תאריך": x.d, "שעה": x.h, "מורה": x.t, "כיתה": x.c, "מקצוע": x.m, "נושא": x.topic, "שיעורי בית": x.hw, "התקיים": x.held }))),
         h("div.rd-kpis.tt-mini", null, ["שיעורים שדווחו", "מורים", "כיתות", "עם שיעורי בית", "לא התקיימו"].map((t, i) => rdKpi(now[i], t, rdWas(old, old && old[i])))),
       ];
@@ -3354,12 +3376,12 @@
   };
   const PX_COLS = { fill: ["לא מולאו", "מולאו", "סה״כ שיעורים"], att: ["איחורים", "הפרעות", "אחר", "חיזוקים"] };
   const PX_SCREENS = [["today", "היום"], ...PX_TABS];
-  const PER_OPTS = [["today", "היום"], ["week", "השבוע"], ["month", "30 יום"], ["year", "מתחילת השנה"]];
+  const PER_OPTS = [["today", "היום"], ["week", "השבוע"], ["cal", "החודש"], ["month", "30 יום"], ["year", "מתחילת השנה"]];
   const PX_DEFAULTS = [   // key, title, options, built-in value
     ["start", "המסך שנפתח בכניסה", [["today", "היום"], ...PX_TABS], "today"],
     ["per.fill", "יומנים: תקופה", PER_OPTS, "month"], ["by.fill", "יומנים: פירוט לפי", [["t", "מורה"], ["c", "כיתה"], ["m", "מקצוע"]], "t"],
     ["per.att", "נוכחות: תקופה", PER_OPTS, "month"], ["by.att", "נוכחות: פירוט לפי", [["s", "תלמיד"], ["c", "כיתה"], ["u", "מורה"], ["m", "מקצוע"]], "s"],
-    ["per.taught", "שיעורים: תקופה", PER_OPTS.slice(0, 3), "week"], ["by.taught", "שיעורים: תצוגה", [["d", "יום"], ["c", "כיתה"], ["t", "מורה"]], "d"],
+    ["per.taught", "שיעורים: תקופה", PER_OPTS, "week"], ["by.taught", "שיעורים: תצוגה", [["d", "יום"], ["c", "כיתה"], ["t", "מורה"]], "d"],
   ];
   function pxApplyDefaults() {
     for (const [key, , , base] of PX_DEFAULTS) {
@@ -3436,15 +3458,15 @@
     ]],
     teacherCard: ["לפני שיחה עם מורה", [
       ["מתי משתמשים", "רגע לפני שמורה נכנס אליך."],
-      ["מה יש בו", "ימי היעדרות, שעות שמילא במקום אחרים, מילוי יומנים, מה לימד לאחרונה ותזכורות שנשלחו."],
-      ["תקופה", "30 הימים האחרונים, או מתחילת השנה."],
+      ["מה יש בו", "ימי היעדרות, מילוי יומנים, מבחנים, מה לימד ותזכורות שנשלחו."],
+      ["תקופה", "השבוע, החודש, 30 יום, מתחילת השנה, או תאריכים לבחירה."],
       ["פתקים", "פתק על המורה נשמר אצלך ואינו מודפס."],
     ]],
     classCard: ["כניסה לכיתה", [
       ["מתי משתמשים", "לפני ביקור בכיתה."],
       ["השיעורים היום", "לפי הדוח של סמארט סקול: שעה, מקצוע ומורה."],
       ["חיסורים ואיחורים", "מה שהמורים דיווחו היום עד עכשיו."],
-      ["מה נלמד", "נושאים ושיעורי בית בשבועיים האחרונים, לפי מקצוע."],
+      ["מה נלמד", "שורה לכל מקצוע עם הנושא האחרון. לחיצה פותחת את כל השיעורים בתקופה שנבחרה."],
     ]],
     notes: ["הפתקים שלי", [
       ["איפה", "הכפתור הצהוב ״הפתקים שלי״, בכל מסך."],
@@ -3452,7 +3474,6 @@
       ["תזכורת", "ביום שנבחר הפתק מופיע בפתק הבוקר ובמספר שעל הכפתור."],
       ["טופל", "העיגול שליד הפתק. ה־× מוחק."],
       ["יומן גוגל", "״הוספה ליומן גוגל״ פותח אירוע מוכן ביום של הפתק, והשמירה נעשית שם. טקסט הפתק עובר לגוגל."],
-      ["מי רואה", "רק אתה."],
     ]],
     dash: ["סקירה", [
       ["מה יש כאן", "היעדרויות מורים בתקופה שבוחרים: ימים, סיבות, חודשים וימים בשבוע."],
@@ -3484,14 +3505,14 @@
       ["לחיצה על שיעור", "פותחת את הנושא המלא ואת שיעורי הבית."],
       ["לא דווח", "שיעור שהיה במערכת ולא מולא עליו דוח."],
       ["לא התקיימו", "שיעורים שהמורה סימן שלא התקיימו."],
-      ["אורך התקופה", "אפשר להציג עד 45 ימים בכל פעם."],
+      ["תקופה ארוכה", "הטעינה נמשכת זמן רב יותר."],
       ["מבחנים", "המתג שבראש המסך. מוצגים מבחנים שכבר היו ויש בהם ציון."],
       ["לפי מבחן / לפי תלמיד", "לחיצה על שורה פותחת את הציונים בשמות. לחיצה על כותרת עמודה ממיינת."],
       ["מתחת ל־55", "כמה ציונים נמוכים מ־55."],
       ["טעינה", "קריאת הציונים מסמארט סקול נמשכת זמן מה, כי יש דוח לכל כיתה."],
     ]],
     follow: ["מעקב", [
-      ["מה יש כאן", "תלמידים שעברו לפחות אחד מהכללים, בתקופה שנקבעה."],
+      ["מה יש כאן", "תלמידים שעברו לפחות אחד מהכללים, בתקופה שנבחרה."],
       ["יום היעדרות", "יום שיש בו לפחות מספר שעות החיסור שנקבע."],
       ["ברצף", "ימי לימודים עוקבים. יום לימודים הוא יום שנרשם בו אירוע כלשהו בבית הספר."],
       ["כללים", "כל מספר ניתן לשינוי, וכל כלל אפשר לכבות. השינוי נשמר."],
@@ -3627,10 +3648,10 @@
   const FW_RULES = [   // key, title, unit
     ["run", "ימי היעדרות ברצף", "ימים ומעלה"], ["late", "איחורים", "ומעלה"], ["beh", "אירועי התנהגות", "ומעלה"], ["wd", "היעדרות באותו יום בשבוע", "פעמים ומעלה"],
   ];
-  /** Who crossed a rule. events = the whole year; only the days inside the chosen window count. */
-  function fwFlag(events, R) {
-    const from = fwBack(R.win - 1), inWin = events.filter(e => e.d >= from && !(R.noJust && e.j && (e.t === "חיסור" || e.t === "איחור")));
-    const schoolDays = [...new Set(events.filter(e => e.d >= from).map(e => e.d))].sort();
+  /** Who crossed a rule. events = the whole year; only the days inside the chosen period count (30 days unless chosen). */
+  function fwFlag(events, R, [from, to] = [fwBack(29), fwToday()]) {
+    const inside = events.filter(e => e.d >= from && e.d <= to), inWin = inside.filter(e => !(R.noJust && e.j && (e.t === "חיסור" || e.t === "איחור")));
+    const schoolDays = [...new Set(inside.map(e => e.d))].sort();
     const out = [];
     for (const [, list] of rdGroup(inWin, e => e.s + "|" + e.c)) {
       const hours = new Map();
@@ -3651,14 +3672,14 @@
     }
     return out;
   }
-  const fwState = { cls: "", kind: "" };
+  const fwState = { cls: "", kind: "", per: "month", from: null, to: null };
   async function loadFollow() {
     const out = $("#followOut");
     out.replaceChildren(loading("מרכז את אירועי התלמידים…"));
     try {
       const [mine, events] = await Promise.all([fwMine(), fwEvents()]);
       const paint = () => {
-        const R = FW.mine.rules, all = fwFlag(events, R);
+        const R = FW.mine.rules, all = fwFlag(events, R, rdRange(fwState));
         const rows = all.filter(x => (!fwState.cls || x.c === fwState.cls) && (!fwState.kind || x.hits.some(h_ => h_.k === fwState.kind)));
         const save = patch => fwSet({ act: "rules", rules: { ...FW.mine.rules, ...patch } }).then(paint).catch(e => toast(e.message, true));
         const stepper = (k, title, lo, hi) => h("div.rd-stepper", null,
@@ -3674,7 +3695,6 @@
           h("div.fw-rulegrid", null, h("div.fw-rule", null, h("span", null, "מה נחשב אירוע התנהגות"), h("div.fw-types", null, types.length ? types.map(t => h("button.chip" + (R.types.includes(t) ? ".on" : ""), { type: "button", "aria-pressed": String(R.types.includes(t)),
             on: { click: () => save({ types: R.types.includes(t) ? R.types.filter(x => x !== t) : [...R.types, t] }) } }, t)) : h("span.muted", null, "אין סוגים נוספים בנתונים"))),
           h("div.fw-rule", null, h("span", null, "יום היעדרות: לפחות כך וכך שעות חיסור"), h("div.fw-set", null, stepper("dayHours", "שעות חיסור ביום", 1, 10), h("span.rd-unit", null, "שעות"))),
-          h("div.fw-rule", null, h("span", null, "התקופה שנבדקת"), h("div.fw-set", null, stepper("win", "ימים אחורה", 7, 200), h("span.rd-unit", null, "ימים אחורה"))),
           h("label.rd-switch.fw-rule", null, h("span", null, "לא לספור חיסורים ואיחורים מוצדקים"), h("input", { type: "checkbox", role: "switch", checked: R.noJust, on: { change: e => save({ noJust: e.target.checked }) } }), h("i"))));
         const select = (key, title, opts) => h("select.smx-sel.rd-sel" + (fwState[key] ? ".set" : ""), { "aria-label": title, on: { change: e => { fwState[key] = e.target.value; paint(); } } },
           h("option", { value: "" }, title), opts.map(([v, t]) => h("option", { value: v, selected: fwState[key] === v }, t)));
@@ -3691,8 +3711,8 @@
             h("button.btn.ghost.small", { type: "button", on: { click: () => { talk.classList.toggle("hidden"); line.focus(); } } }, "דיברתי עם ההורים"), talk);
         };
         rows.sort((a, b) => b.hits.length - a.hits.length || rdHe(a.c, b.c) || rdHe(a.s, b.s));
-        put(out, rules,
-          h("div.rd-line", null, select("cls", "כל הכיתות", rdUniq(all, "c").map(c => [c, c])), select("kind", "כל הכללים", FW_RULES.map(([k, t]) => [k, t])), h("span.rd-span", null, `${rows.length} תלמידים · ${R.win} הימים האחרונים`)),
+        put(out, rdPeriod(fwState, paint), rules,
+          h("div.rd-line", null, select("cls", "כל הכיתות", rdUniq(all, "c").map(c => [c, c])), select("kind", "כל הכללים", FW_RULES.map(([k, t]) => [k, t])), h("span.rd-span", null, `${rows.length} תלמידים`)),
           rows.length ? sortable("follow", rows, [["כללים", x => x.hits.length], ["כיתה", x => x.c], ["שם", x => x.s], ["אחרון", x => x.last]], list => h("div.fw-grid", null, list.map(card)), [0, -1])
             : h("div.empty-state", null, "אין תלמידים לפי הכללים שנקבעו"));
       };
@@ -3701,27 +3721,26 @@
   }
 
   // ── before a talk with a teacher ──
-  function fwTeacher(name, per = "month") {
+  function fwTeacher(name, S = { per: "month" }) {
     const body = h("div", null, loading("אוסף את הנתונים…"));
-    const from = per === "year" ? rdYearStart() : fwBack(29), to = fwToday();
-    const close = fwSheet(name, `לפני שיחה · ${per === "year" ? "מתחילת השנה" : "30 הימים האחרונים"}`,
-      [rdChips([["month", "30 יום"], ["year", "מתחילת השנה"]], per, k => { close(); fwTeacher(name, k); })], body, "teacher", "teacherCard");
+    const [from, to] = rdRange(S);
+    const close = fwSheet(name, "לפני שיחה", null,
+      h("div", null, rdPeriod(S, () => { close(); fwTeacher(name, S); }), body), "teacher", "teacherCard");
     const safe = p => p.catch(e => ({ error: e.message }));
-    Promise.all([safe(api(`/api/dashboard?from=${from}&to=${to}`)), safe(rdGet("fill", from, to)), safe(rdGet("taught", fwBack(29), to)), safe(fwMine())]).then(([D, F, T, M]) => {
+    Promise.all([safe(api(`/api/dashboard?from=${from}&to=${to}`)), safe(rdGet("fill", from, to)), safe(rdGet("taught", from, to)), safe(fwMine())]).then(([D, F, T, M]) => {
       const err = x => h("div.muted", null, x.error);
       const days = (D.days || []).filter(x => x.t === name).sort((a, b) => b.d.localeCompare(a.d));
-      const covered = (D.fills || []).filter(x => x.u === name);
       const les = (F.lessons || []).filter(x => x.t === name), miss = les.filter(x => !x.ok);
       const taught = (T.lessons || []).filter(x => x.t === name).sort((a, b) => b.d.localeCompare(a.d) || b.h - a.h).slice(0, 10);
-      const sent = (M.sent || []).filter(x => x.t === name).reverse();
+      const sent = (M.sent || []).filter(x => x.t === name && x.d >= from && x.d <= to).reverse();
       put(body,
-        h("div.rd-kpis", null, rdKpi(D.error ? "–" : days.length, "ימי היעדרות"), rdKpi(D.error ? "–" : covered.length, "שעות שמילא במקום אחרים"),
+        h("div.rd-kpis", null, rdKpi(D.error ? "–" : days.length, "ימי היעדרות"), 
           rdKpi(les.length ? rdPct(les.length - miss.length, les.length) + "%" : "–", "מילוי יומנים"), rdKpi(F.error ? "–" : miss.length, "דוחות שלא מולאו")),
         h("div.rd-grid", null,
           rdCard("היעדרויות", String(days.length), D.error ? err(D) : days.length ? rdList(days.map(x => [rdLong(x.d), x.r || "ללא סיבה", x.k ? "יש אישור" : ""].filter(Boolean).join(" · "))) : h("div.muted", null, "אין")),
           rdCard("דוחות שלא מולאו", String(miss.length), F.error ? err(F) : miss.length ? rdList(miss.slice().sort((a, b) => b.d.localeCompare(a.d) || a.h - b.h).map(x => `${rdLong(x.d)} · שעה ${x.h} · ${[plainCls(x.c), x.m].filter(Boolean).join(" · ")}`)) : h("div.muted", null, "אין"),
             F.canRemind && miss.length ? h("button.btn.ghost.small", { type: "button", on: { click: () => rdRemind(name, miss) } }, "שליחת תזכורת") : null)),
-        exRecent("u", name),
+        exRecent("u", name, [from, to]),
         rdCard("מה לימד לאחרונה", null, T.error ? err(T) : taught.length ? rdList(taught.map(x => `${rdLong(x.d)} · ${[plainCls(x.c), x.m, x.topic].filter(Boolean).join(" · ")}`)) : h("div.muted", null, "אין דיווחים")),
         sent.length ? rdCard("תזכורות שנשלחו", String(sent.length), rdList(sent.map(x => `${rdLong(x.d)} · ${x.subject}`))) : null,
         h("section.rd-card.fw-private", null, h("header", null, h("h3", null, "הפתקים שלי")), fwNotes(name)));
@@ -3729,12 +3748,13 @@
   }
 
   // ── a visit to a class ──
-  function fwClass(cls) {
+  function fwClass(cls, S = { per: "month" }) {
     const body = h("div", null, loading("אוסף את הנתונים…"));
-    fwSheet(cls, "כניסה לכיתה · לפני ביקור", null, body, "cls", "classCard");
+    const [from, to] = rdRange(S);
+    const close = fwSheet(cls, "כניסה לכיתה · לפני ביקור", null, body, "cls", "classCard");
     const safe = p => p.catch(e => ({ error: e.message }));
     const today = fwToday();
-    Promise.all([safe(rdGet("taught", fwBack(13), today)), safe(rdGet("fill", today, today)), safe(fwEvents().then(events => ({ events })))]).then(([T, F, E]) => {
+    Promise.all([safe(rdGet("taught", from, to)), safe(rdGet("fill", today, today)), safe(fwEvents().then(events => ({ events })))]).then(([T, F, E]) => {
       const mine = x => plainCls(x.c) === cls;
       const err = x => h("div.muted", null, x.error);
       const now = (F.lessons || []).filter(mine).sort((a, b) => a.h - b.h);
@@ -3744,11 +3764,15 @@
         h("div.rd-grid", null,
           rdCard("השיעורים היום", null, F.error ? err(F) : now.length ? rdList(now.map(x => `שעה ${x.h} · ${x.m} · ${x.t}${x.ok ? "" : " · לא דווח"}`)) : h("div.muted", null, "אין שיעורים בדוח של היום")),
           rdCard("חיסורים ואיחורים היום", "כפי שדווח עד עכשיו", E.error ? err(E) : away.length ? rdList(away.map(([s, l]) => `${s} · ${l.sort((a, b) => a.h - b.h).map(e => `${e.t} שעה ${e.h}`).join(", ")}`)) : h("div.muted", null, "לא דווחו"))),
-        exRecent("c", cls),
-        T.error ? err(T) : rdCard("מה נלמד בשבועיים האחרונים", null, subjects.length ? subjects.map(([m, l]) => h("details.rd-fold", { open: true }, h("summary", null, `${m} (${l.length})`),
-          h("div", null, l.sort((a, b) => b.d.localeCompare(a.d) || b.h - a.h).map(x => h("div.fw-lesson", null,
-            h("div.fw-date", null, h("b", null, rdShort(x.d)), h("small", null, `${dayName(x.d)} · ${dm(x.d)}`)),
-            h("div", null, h("b", null, x.topic || "ללא נושא"), x.hw ? h("span.fw-hw", null, "שיעורי בית: " + x.hw) : null, h("small", null, [x.t, x.h ? `שעה ${x.h}` : ""].filter(Boolean).join(" · "))))))) ) : h("div.muted", null, "אין דיווחים")),
+        rdPeriod(S, () => { close(); fwClass(cls, S); }),
+        exRecent("c", cls, [from, to]),
+        T.error ? err(T) : rdCard("מה נלמד", null, subjects.length ? subjects.map(([m, l]) => {
+          l.sort((a, b) => b.d.localeCompare(a.d) || b.h - a.h);
+          return h("details.rd-fold.fw-subj", null,
+            h("summary", null, h("b", null, m), h("span", null, l[0].topic || "ללא נושא"), h("small", null, `${rdShort(l[0].d)} · ${l.length} שיעורים`)),
+            h("div", null, l.map(x => h("div.fw-lesson", null,
+              h("div.fw-date", null, h("b", null, rdShort(x.d)), h("small", null, `${dayName(x.d)} · ${dm(x.d)}`)),
+              h("div", null, h("b", null, x.topic || "ללא נושא"), x.hw ? h("span.fw-hw", null, "שיעורי בית: " + x.hw) : null, h("small", null, [x.t, x.h ? `שעה ${x.h}` : ""].filter(Boolean).join(" · "))))))); }) : h("div.muted", null, "אין דיווחים")),
         h("section.rd-card.fw-private", null, h("header", null, h("h3", null, "הפתקים שלי")), fwNotes(cls)));
     });
   }
@@ -3834,14 +3858,14 @@
         list => h("div.ex-rows", null, list.map(x => h("div", null, h("span", null, `${rdShort(x.d)} · ${x.m} · ${x.n || x.k}`), exGrade(x.g)))), [0, -1]))), "exam");
   }
   /** The last tests of one teacher or one class, for the two cards. */
-  function exRecent(field, name) {
+  function exRecent(field, name, [a, b]) {
     const box = h("div", null, loading("קורא ציונים…"));
     exAll().then(all => {
-      const list = exTests(all.filter(x => x[field] === name)).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 8);
+      const list = exTests(all.filter(x => x[field] === name && x.d >= a && x.d <= b)).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 8);
       put(box, list.length ? h("div.ex-rows", null, list.map(t => h("button", { type: "button", on: { click: () => exOpen(t) } },
         h("span", null, `${rdShort(t.d)} · ${field === "u" ? t.c : t.u} · ${t.m} · ${t.n || t.k}`), h("small", null, `ממוצע ${t.avg ?? "–"}`)))) : h("div.muted", null, "אין מבחנים"));
     }).catch(e => put(box, h("div.muted", null, e.message)));
-    return rdCard("מבחנים אחרונים", null, box);
+    return rdCard("מבחנים", null, box);
   }
 
   function loadGrades() {
@@ -3858,7 +3882,7 @@
         { t: "שם המבחן", get: r => r.n || r.k }, num("ציונים", r => r.count), num("ממוצע", r => r.avg), num(`מתחת ל־${EX_LOW}`, r => r.low)];
       const byPupil = [{ t: "תלמיד", get: r => r.s }, { t: "כיתה", get: r => r.c }, num("מבחנים", r => r.count), num("ממוצע", r => r.avg), num(`מתחת ל־${EX_LOW}`, r => r.low)];
       return [
-        rdBar("exams", [["week", "השבוע"], ["month", "30 יום"], ["year", "מתחילת השנה"], ["custom", "טווח"]], [["c", "כל הכיתות"], ["T", "כל המורים"], ["m", "כל המקצועות"], ["k", "כל הסוגים"]], D.grades, redraw, reload,
+        rdBar("exams", RD_SPAN, [["c", "כל הכיתות"], ["T", "כל המורים"], ["m", "כל המקצועות"], ["k", "כל הסוגים"]], D.grades, redraw, reload,
           () => rows.map(x => ({ "תאריך": x.d, "כיתה": x.c, "תלמיד": x.s, "מקצוע": x.m, "מורה": x.u, "סוג": x.k, "שם המבחן": x.n, "ציון": x.g }))),
         h("div.rd-kpis", null, rdKpi(tests.length, "מבחנים"), rdKpi(pupils.length, "תלמידים"), rdKpi(exAvg(rows) ?? "–", "ממוצע"), rdKpi(exLow(rows), `ציונים מתחת ל־${EX_LOW}`)),
         h("div.rd-grid", null, rdCard("מבחנים לפי כיתה", "לחיצה מסננת", count("c", "ex-cls", "כיתה")), rdCard("מבחנים לפי מורה", "לחיצה מסננת", count("u", "ex-tea", "מורה"))),

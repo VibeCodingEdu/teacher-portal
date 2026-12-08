@@ -1742,3 +1742,9 @@ button.fw-tile { cursor: pointer; } button.fw-tile:hover, button.fw-tile:focus-v
 .ex-g { min-width: 42px; text-align: center; padding: 2px 8px; border-radius: 8px; background: var(--accent-soft); font-variant-numeric: tabular-nums; }
 .ex-g.low { background: color-mix(in srgb, var(--rd-bad) 16%, transparent); color: var(--rd-bad); }
 @media (max-width: 760px) { #examsOut .rd-table th:nth-child(4), #examsOut .rd-table td:nth-child(4) { min-width: 90px; } }
+/* "what was taught" in a class visit: one line per subject; and the period choice above a card */
+.rd-period { margin: 4px 0 12px; }
+.fw-subj > summary { display: grid; grid-template-columns: minmax(70px, 130px) minmax(0, 1fr) auto; gap: 12px; align-items: baseline; list-style-position: inside; }
+.fw-subj > summary > span { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fw-subj > summary > small { color: var(--muted); font-weight: 400; white-space: nowrap; }
+@media (max-width: 760px) { .fw-subj > summary { grid-template-columns: 1fr auto; } .fw-subj > summary > span { grid-column: 1 / -1; grid-row: 2; } }
