@@ -160,6 +160,7 @@
     if (u.pathname === "/api/summary" && post) return prCall("sum", { objects: opts.body.objects, division: opts.body.division, dates: opts.body.dates, what: opts.body.what });
     if (u.pathname === "/api/reports") return prCall(q.get("what"), { from: q.get("from"), to: q.get("to") });
     if (u.pathname === "/api/calendar") return prCall("calendar");
+    if (u.pathname === "/api/remind") return prCall("remind", opts.body);
     if (u.pathname === "/api/prefs") return post ? prCall("prefsSet", { prefs: opts.body.prefs }) : prCall("prefsGet");
     throw new Error("זה לא זמין כאן");
   }
@@ -983,7 +984,7 @@
     if (k === "all") return [schoolYearStart(), `${Number(schoolYearStart().slice(0, 4)) + 1}-06-30`];
     return [db.from, db.to];
   }
-  db.leave = () => { if (!db.focus) return; db.focus = null; db.range = "year"; db.from = db.to = ""; db.data = null; db.f = { t: "", r: "", c: "", m: "", w: "" }; };
+  db.leave = () => { if (!db.focus) return; db.focus = null; db.range = db.def || "year"; db.from = db.to = ""; db.data = null; db.f = { t: "", r: "", c: "", m: "", w: "" }; };
   function loadDash() {
     if (!db.from) [db.from, db.to] = dashRange(db.range);
     paintDashBar();
@@ -3085,11 +3086,39 @@
   }
   const RD_PERIODS = [["today", "היום"], ["week", "השבוע"], ["month", "30 יום"], ["year", "מתחילת השנה"], ["custom", "טווח"]];
 
+  /** The reminder to one teacher: the manager reads and edits everything, and only the button here sends it. */
+  function rdRemind(teacher, missing) {
+    const lines = missing.slice().sort((x, y) => x.d.localeCompare(y.d) || x.h - y.h).map(x => `• ${rdLong(x.d)} · שעה ${x.h} · ${[x.c, x.m].filter(Boolean).join(" · ")}`);
+    let sign = ""; try { sign = localStorage.getItem("px_sign") || ""; } catch (e) { /* private mode */ }
+    const subject = h("input", { type: "text", value: "תזכורת: דוחות שיעור שלא מולאו", maxlength: 120 });
+    const text = h("textarea", { rows: 10 }); text.value = `שלום ${teacher},\n\nאלה דוחות השיעור שעדיין לא מולאו:\n${lines.join("\n")}\n\nתודה`;
+    const signature = h("textarea", { rows: 3 }); signature.value = sign || "בברכה,\nמנהל";
+    const veil = h("div.smx-veil", { role: "dialog", "aria-modal": "true", "aria-label": "תזכורת למורה" });
+    const close = () => { document.removeEventListener("keydown", onKey); veil.remove(); };
+    const onKey = e => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    const send = h("button.btn", { type: "button", on: { click: async () => {
+      if (!subject.value.trim() || !text.value.trim()) return toast("צריך למלא נושא ותוכן", true);
+      send.disabled = true;
+      try {
+        try { localStorage.setItem("px_sign", signature.value); } catch (e) { /* private mode */ }
+        await api("/api/remind", { method: "POST", body: { teacher, subject: subject.value.trim(), text: `${text.value.trim()}\n\n${signature.value.trim()}` } });
+        close(); toast("✓ התזכורת נשלחה");
+      } catch (err) { send.disabled = false; toast(err.message, true); }
+    } } }, "שליחה");
+    const field = (label, el) => h("label.rm-field", null, h("span", null, label), el);
+    veil.append(h("div.smx-box.rm-box", null,
+      h("div.smx-top", null, h("div", null, h("h2", null, "תזכורת למורה"), h("p", null, `אל: ${teacher} · במייל · בשם ״מנהל״`))),
+      h("div.rm-body", null, field("נושא", subject), field("תוכן", text), field("חתימה", signature)),
+      h("div.rm-foot", null, send, h("button.btn.ghost", { type: "button", on: { click: close } }, "ביטול"))));
+    document.body.append(veil);
+  }
+
   // ── diary reporting ──
   function loadFill() {
     const load = ([a, b]) => { const p = rdPrev(RD.fill);
       return Promise.all([rdGet("fill", a, b), p ? rdGet("fill", p[0], p[1]).catch(() => null) : null, pxPrefs().catch(() => null)])
-        .then(([D, P]) => ({ lessons: D.lessons.map(x => ({ ...x, c: plainCls(x.c), T: x.t })), skipped: D.skipped, prev: P && P.lessons.map(x => ({ ...x, c: plainCls(x.c), T: x.t })) })); };
+        .then(([D, P]) => ({ lessons: D.lessons.map(x => ({ ...x, c: plainCls(x.c), T: x.t })), skipped: D.skipped, canRemind: !!D.canRemind, prev: P && P.lessons.map(x => ({ ...x, c: plainCls(x.c), T: x.t })) })); };
     rdScreen("fill", "קורא את דוחות השיעור…", load, (D, redraw, reload) => {
       const S = RD.fill;
       const rows = D.lessons.filter(x => rdMatch(S, x));
@@ -3122,7 +3151,8 @@
             { t: "לא מולאו", num: true, get: r => r.miss },
             { t: "מולאו", num: true, get: r => r.done },
             { t: "סה״כ שיעורים", num: true, get: r => r.all },
-          ].filter(c => uiOn("fill.col|" + c.t)), table, r => r.miss ? h("div", null, h("b", null, "הדוחות שלא מולאו:"), rdList(r.l.filter(x => !x.ok).sort((x, y) => y.d.localeCompare(x.d) || x.h - y.h)
+          ].filter(c => uiOn("fill.col|" + c.t)).concat(D.canRemind && S.by === "t" ? [{ t: "תזכורת", num: true, get: r => r.miss,
+            show: r => r.miss ? h("button.btn.ghost.small.rm-open", { type: "button", on: { click: e => { e.stopPropagation(); rdRemind(r.name, r.l.filter(x => !x.ok)); }, keydown: e => e.stopPropagation() } }, "שליחת תזכורת") : "" }] : []), table, r => r.miss ? h("div", null, h("b", null, "הדוחות שלא מולאו:"), rdList(r.l.filter(x => !x.ok).sort((x, y) => y.d.localeCompare(x.d) || x.h - y.h)
             .map(x => `${rdLong(x.d)} · שעה ${x.h} · ${[x.t, x.c, x.m].filter(v => v && v !== r.name).join(" · ")}`))) : h("div.muted", null, "כל הדוחות מולאו"), redraw),
           D.skipped.length ? h("p.rd-foot", null, `${D.skipped.length} ימים לא נספרו (אין לימודים, או שאף מורה לא מילא): ${D.skipped.slice(-8).map(rdShort).join(", ")}${D.skipped.length > 8 ? "…" : ""}`) : null),
       ];
@@ -3267,7 +3297,7 @@
         h("div.rd-kpis.tt-mini", null, ["שיעורים שדווחו", "מורים", "כיתות", "עם שיעורי בית", "לא התקיימו"].map((t, i) => rdKpi(now[i], t, rdWas(old, old && old[i])))),
       ];
       if (!all.length) return [...top, h("div.empty-state", null, "לא דווחו שיעורים בתקופה ובסינון שנבחרו")];
-      const hours = [...new Set(all.map(x => x.h))].sort((a, b) => a - b);
+      const hoursOf = l => [...new Set(l.map(x => x.h))].sort((a, b) => a - b);   // only the hours that day (or week) had
       if (S.q.trim()) {      // a search: a plain list of what was found
         return [...top, ...rdGroup(rows, x => x.d).sort((x, y) => y[0].localeCompare(x[0])).map(([d, l]) =>
           h("section.rd-card", null, h("header", null, h("h3", null, rdLong(d)), h("small", null, `${l.length} שיעורים`)), h("div.tt-found", null, l.slice().sort((x, y) => x.h - y.h).map(x => h("div", null, h("small", null, `שעה ${x.h}`), ttCard(x))))))];
@@ -3281,6 +3311,7 @@
         const classes = [...new Set(mine.map(x => x.c))].sort(rdHe);
         const cls = classes.includes(S.pickC) ? S.pickC : classes[0];
         const at = (c, hr) => mine.filter(x => x.c === c && x.h === hr);
+        const hours = hoursOf(mine);
         return [...top, h("div.tt-top", null, views, ttSteps(days, day, rdLong(day), d => { S.day = d; redraw(); })),
           h("div.tt-desk", null, ttGrid("כיתה", hours.map(hr => ({ k: hr, label: `שעה ${hr}` })), classes.map(c => ({ k: c, label: c || "ללא כיתה" })), at, "c")),
           h("div.tt-phone", null, ttPick(classes.map(c => [c, c || "ללא כיתה"]), cls, c => { S.pickC = c; redraw(); }, "כיתה"), ttLine(hours, hr => at(cls, hr), "c"))];
@@ -3293,13 +3324,14 @@
       const week = weeks.includes(S.week) ? S.week : weeks[weeks.length - 1];
       const days = [0, 1, 2, 3, 4, 5].map(i => { const d = parseISO(week); d.setDate(d.getDate() + i); return pxIso(d); });
       const at = (hr, d) => mine.filter(x => x.d === d && x.h === hr);
+      const hours = hoursOf(mine.filter(x => days.includes(x.d)));
       const filled = days.filter(d => mine.some(x => x.d === d));
       const one = filled.includes(S.day) ? S.day : filled[filled.length - 1];
       return [...top,
         h("div.tt-top", null, views, ttSteps(weeks, week, `שבוע ${rdShort(days[0])} – ${rdShort(days[5])}`, w => { S.week = w; redraw(); })),
         ttPick(names.map(n => [n, name(n)]), who, n => { S[by === "c" ? "pickC" : "pickT"] = n; redraw(); }, by === "c" ? "כיתה" : "מורה"),
         h("div.tt-desk", null, ttGrid("שעה", days.map(d => ({ k: d, label: `${dayName(d)} · ${rdShort(d)}` })), hours.map(hr => ({ k: hr, label: String(hr) })), at, by)),
-        h("div.tt-phone", null, one ? [ttPick(filled.map(d => [d, dayName(d)]), one, d => { S.day = d; redraw(); }, "יום"), ttLine(hours, hr => at(hr, one), by)] : h("div.muted", null, "אין שיעורים בשבוע הזה"))];
+        h("div.tt-phone", null, one ? [ttPick(filled.map(d => [d, dayName(d)]), one, d => { S.day = d; redraw(); }, "יום"), ttLine(hoursOf(mine.filter(x => x.d === one)), hr => at(hr, one), by)] : h("div.muted", null, "אין שיעורים בשבוע הזה"))];
     });
   }
   // ── what the principal chose to see (saved on the bot, with the other settings) ──
@@ -3529,6 +3561,7 @@
   let pxT;
   window.PX_SAVE_PCT = v => { clearTimeout(pxT); pxT = setTimeout(() => { if (PX.prefs) { PX.prefs.studentPct = v; api("/api/prefs", { method: "POST", body: { prefs: PX.prefs } }).catch(() => {}); } }, 600); };
   pxTabs();
+  db.range = db.def = "month";      // ניהולית opens the overview on the current month (פארית keeps the whole year)
   document.querySelector('.tab[data-view="dash"]').addEventListener("click", () => { if (db.focus) { db.leave(); loadDash(); } });
   (async () => {
     if (tg) { tg.ready(); tg.expand(); }

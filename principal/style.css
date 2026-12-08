@@ -1609,7 +1609,9 @@ i.s1 { background: var(--rd-s1); } i.s2 { background: var(--rd-s2); }
 .tt-les b { font-size: 13.5px; color: color-mix(in srgb, var(--c) 70%, var(--ink)); }
 .tt-les span { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tt-les small { font-size: 11.5px; color: var(--muted); }
-.tt-les.miss { background: none; border: 1px dashed color-mix(in srgb, var(--ink) 30%, transparent); } .tt-les.miss span { color: var(--muted); }
+.tt-les.miss, .tt-les.miss:hover { background: color-mix(in srgb, #ffb020 30%, var(--surface)); border: 2px solid #e07b00; }
+.tt-les.miss b, .tt-les.miss small { color: var(--ink); }
+.tt-les.miss span { align-self: flex-start; display: inline-block; background: #b45309; color: #fff; font-weight: 700; border-radius: 999px; padding: 1px 10px; }
 .tt-les.off span { color: var(--rd-bad); font-weight: 700; }
 .tt-phone { display: none; }
 .tt-line { display: grid; gap: 8px; }
@@ -1621,3 +1623,11 @@ i.s1 { background: var(--rd-s1); } i.s2 { background: var(--rd-s2); }
 .tt-found { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; } .tt-found > div { display: flex; flex-direction: column; gap: 3px; }
 @media (max-width: 760px) { .tt-desk { display: none; } .tt-phone { display: block; } .tt-top { justify-content: center; } .rd-kpis.tt-mini { flex-wrap: nowrap; overflow-x: auto; } .tt-mini .rd-kpi { flex: 0 0 auto; } .tt-mini .rd-kpi small { display: none; } }
 @media print { .tt-desk { display: block !important; } .tt-phone, .tt-arrow, .tt-pick { display: none !important; } .tt-wrap { overflow: visible; } }
+
+/* reminder to a teacher */
+.rm-open { white-space: nowrap; }
+.rm-box { width: min(560px, 100%); }
+.rm-body { display: grid; gap: 12px; padding: 12px 20px; overflow: auto; }
+.rm-field { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.rm-field input, .rm-field textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
+.rm-foot { display: flex; gap: 10px; padding: 12px 20px 18px; border-top: 1px solid var(--line); }

@@ -1045,7 +1045,7 @@
     if (k === "all") return [schoolYearStart(), `${Number(schoolYearStart().slice(0, 4)) + 1}-06-30`];
     return [db.from, db.to];
   }
-  db.leave = () => { if (!db.focus) return; db.focus = null; db.range = "year"; db.from = db.to = ""; db.data = null; db.f = { t: "", r: "", c: "", m: "", w: "" }; };
+  db.leave = () => { if (!db.focus) return; db.focus = null; db.range = db.def || "year"; db.from = db.to = ""; db.data = null; db.f = { t: "", r: "", c: "", m: "", w: "" }; };
   function loadDash() {
     if (!db.from) [db.from, db.to] = dashRange(db.range);
     paintDashBar();
