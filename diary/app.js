@@ -483,7 +483,7 @@
     if (!list.length) return h("div.empty-state", null, "עוד אין מבחנים בקבוצה הזאת. ", h("button.btn.link", { type: "button", on: { click: () => openNewExam() } }, "מבחן חדש"));
     return h("div.ex-list", null, list.map(t => h("button.ex-card", { type: "button", on: { click: () => openExam(t.id, ex.group) } },
       h("div.ex-t", null, t.title || "מבחן"),
-      h("div.ex-m", null, exDate(t.date), t.weight !== "" ? h("span.tag", null, `משקל ${t.weight}%`) : null),
+      h("div.ex-m", null, exDate(t.date)),
       t.topic && t.topic !== t.title ? h("div.ex-topic", null, t.topic) : null)));
   }
 
@@ -494,16 +494,13 @@
     const group = h("select", null, o.groups.map(g => h("option", { value: g.id, selected: g.id === ex.group }, g.name)));
     const type = h("select", null, o.types.map(t => h("option", { value: t.id, selected: t.id === "5" }, t.name)));
     const topic = h("input", { type: "text", maxlength: 80, placeholder: "לא חובה" });
-    const weight = h("input", { type: "number", min: 0, max: 100, inputmode: "numeric", value: o.weight || "1" });
     const err = h("p.error");
     const go = h("button.btn.primary", { type: "button", on: { click: async () => {
       err.textContent = "";
       if (!title.value.trim()) { err.textContent = "חובה לכתוב שם למבחן"; title.focus(); return; }
-      const w = weight.value.trim();
-      if (!/^\d{1,3}$/.test(w) || +w > 100) { err.textContent = "משקל בין 0 ל-100"; weight.focus(); return; }
       go.disabled = true; go.textContent = "שומר בסמארט סקול…";
       try {
-        const r = await exApi("create", { draft: { title: title.value.trim(), group: group.value, date: day, type: type.value, topic: topic.value.trim(), weight: w } });
+        const r = await exApi("create", { draft: { title: title.value.trim(), group: group.value, date: day, type: type.value, topic: topic.value.trim() } });
         ex.group = group.value; localStorage.setItem("exGroup", ex.group); delete ex.lists[ex.group];
         toast("✓ המבחן נשמר בסמארט סקול. אפשר להזין ציונים");
         sheetGuard = null;
@@ -515,9 +512,7 @@
       h("div.field", null, h("label", null, "שם המבחן"), title),
       h("div.field", null, h("label", null, "קבוצה"), group),
       h("div.field", null, h("div.label", null, "תאריך"), datePicker({ value: day, onPick: v => { day = v; } })),
-      h("div.ex-row", null,
-        h("div.field", null, h("label", null, "סוג"), type),
-        h("div.field", null, h("label", null, "משקל (%)"), weight)),
+      h("div.field", null, h("label", null, "סוג"), type),
       h("div.field", null, h("label", null, "נושא"), topic),
       err), [go]);
     sheetGuard = () => !title.value.trim() || confirm("המבחן עוד לא נשמר. לסגור?");
@@ -540,7 +535,10 @@
       info.textContent = `${filled} מתוך ${rows.size} עם ציון` + (dirty() ? " · יש שינויים" : "");
     };
     for (const s of T.students) {
-      const grade = h("input.ex-grade", { type: "text", inputmode: "numeric", maxlength: 3, value: s.grade, "aria-label": `ציון ל${s.name}`, on: { input: paintInfo, focus: e => e.target.select() } });
+      const grade = h("input.ex-grade", { type: "text", inputmode: "numeric", pattern: "[0-9]*", maxlength: 3, autocomplete: "off", value: s.grade, "aria-label": `ציון ל${s.name}`,
+        on: { beforeinput: e => { if (e.data && /\D/.test(e.data)) e.preventDefault(); },        // digits only, also when pasting
+              input: e => { const v = e.target.value.replace(/\D/g, ""); if (v !== e.target.value) e.target.value = v; paintInfo(); },
+              focus: e => e.target.select() } });
       const comment = h("input.ex-com", { type: "text", maxlength: 600, value: s.comment, placeholder: "הערה (לא חובה)", "aria-label": `הערה ל${s.name}`, on: { input: paintInfo } });
       grade.addEventListener("keydown", e => {   // Enter jumps to the next student's grade
         if (e.key !== "Enter") return; e.preventDefault();
@@ -576,7 +574,7 @@
         delete ex.lists[groupId]; sheetGuard = null; closeSheet(); loadExams();
       } catch (e) { toast(e.message, true); delBtn.disabled = false; delBtn.textContent = "מחיקה"; }
     } } }, icon("trash"), " מחיקה");
-    const sub = [exDate(T.date), T.typeName, T.weight !== "" ? `משקל ${T.weight}%` : "", T.topic && T.topic !== T.title ? T.topic : ""].filter(Boolean).join(" · ");
+    const sub = [exDate(T.date), T.typeName, T.topic && T.topic !== T.title ? T.topic : ""].filter(Boolean).join(" · ");
     openSheet(T.title || "מבחן", sub, h("div", null,
       h("div.students-head", null, h("h3", null, "תלמידים"), h("span.muted", null, `ציון ${T.min}–${T.max} · Enter עובר לתלמיד הבא`)),
       T.students.length ? list : h("div.empty-state", null, "לא נמצאו תלמידים בקבוצה")), [delBtn, info, saveBtn]);
