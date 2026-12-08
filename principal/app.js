@@ -936,9 +936,9 @@
   }
 
   // ── מבט על: a dashboard of absences and covered lessons (the whole school) ─────────────────
-  const db = { range: "year", from: "", to: "", data: null, seq: 0, f: { t: "", r: "", c: "", m: "", w: "" }, all: false };
-  const R_COLOR = { "מחלה": "#3b82f6", "מחלת ילד": "#22b8ee", "אחר": "#94a3b8", "הצהרה": "#8b7cf6", "הרצאה": "#14b8a6", "חופשה": "#ff8a1c" };
-  const R_FALL = ["#f0609e", "#4f46e5", "#f5b10b", "#0ea5e9", "#a78bfa", "#2dd4bf"];
+  const db = { range: "year", from: "", to: "", data: null, seq: 0, f: { t: "", r: "", c: "", m: "", w: "" }, all: false, sort: { k: "days", dir: -1 } };
+  const R_COLOR = { "מחלה": "#2a78d6", "מחלת ילד": "#eb6834", "הצהרה": "#1baf7a", "אחר": "#7c828d", "הרצאה": "#6b4fc4", "חופשה": "#eda100" };
+  const R_FALL = ["#e34948", "#d9559b", "#8a5a2b", "#008300"];
   const rColor = r => R_COLOR[r] || R_FALL[[...r].reduce((a, c) => a + c.charCodeAt(0), 0) % R_FALL.length];
 
   function dashRange(k) {
@@ -1013,29 +1013,42 @@
       stat(nLes, "שיעורים בלי המורה"), stat(`${pct}%`, `כיסוי (${nFil} מולאו)`, pct >= 90 ? "#14b8a6" : pct >= 70 ? "#ff8a1c" : "#ef3d4f"),
       window.NO_COVER_RANK ? null : stat(ff.length, "שעות מילוי מקום"), miss ? stat(miss, "בלי אישור מחלה", "#ef3d4f") : null);
 
-    // reasons: donut
+    // reasons: donut, its legend under it
     const rs = new Map(); dd.forEach(x => rs.set(x.r, (rs.get(x.r) || 0) + 1));
-    const rArr = [...rs].sort((a, b) => b[1] - a[1]), rTot = dd.length, R = 52, C = 2 * Math.PI * R;
+    const rArr = [...rs].sort((a, b) => b[1] - a[1]), rTot = dd.length, R = 52, C = 2 * Math.PI * R, gap = rArr.length > 1 ? 2.5 : 0;
     let acc = 0;
     const donut = sv("svg", { viewBox: "0 0 140 140", class: "sm-donut", role: "img", "aria-label": "ימי היעדרות לפי סיבה" },
-      sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: "var(--line)", "stroke-width": 20 }),
-      ...rArr.map(([r, n]) => { const len = n / rTot * C, c = sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: rColor(r), "stroke-width": 20,
-        "stroke-dasharray": `${len} ${C - len}`, "stroke-dashoffset": -acc, transform: "rotate(-90 70 70)" }); acc += len; return c; }),
-      sv("text", { x: 70, y: 76, "text-anchor": "middle", class: "sm-donut-n" }, rTot));
-    const reasonCard = h("section.sm-card", null, h("h3", null, "לפי סיבה"), h("div.sm-pie", null, donut,
-      h("div.sm-legend", null, rArr.map(([r, n]) => h("div", null, h("i", { style: `background:${rColor(r)}` }), h("span", null, r), h("b", null, n), h("span.muted", null, `${Math.round(n / rTot * 100)}%`))))));
+      ...rArr.map(([r, n]) => { const len = n / rTot * C, seen = Math.max(1.5, len - gap), c = sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: rColor(r), "stroke-width": 22,
+        "stroke-dasharray": `${seen} ${C - seen}`, "stroke-dashoffset": -acc, transform: "rotate(-90 70 70)" }, sv("title", null, `${r}: ${n}`)); acc += len; return c; }),
+      sv("text", { x: 70, y: 72, "text-anchor": "middle", class: "sm-donut-n" }, rTot),
+      sv("text", { x: 70, y: 88, "text-anchor": "middle", class: "sm-donut-l" }, "ימים"));
+    const reasonCard = h("section.sm-card", null, h("h3", null, "לפי סיבה"), h("div.db-pie", null, donut,
+      h("div.db-legend", null, rArr.map(([r, n]) => h("div", null, h("i", { style: `background:${rColor(r)}` }), h("span", null, r), h("b", null, n), h("small", null, `${Math.round(n / rTot * 100)}%`))))));
 
-    // months, stacked by reason
-    const mo = new Map(); dd.forEach(x => { const k = x.d.slice(0, 7); const m = mo.get(k) || mo.set(k, new Map()).get(k); m.set(x.r, (m.get(x.r) || 0) + 1); });
-    const mKeys = [...mo.keys()].sort(), mMax = Math.max(1, ...[...mo.values()].map(m => [...m.values()].reduce((a, b) => a + b, 0)));
-    const W = 52, H = 120;
-    const monthCard = h("section.sm-card", null, h("h3", null, "לפי חודש"), mKeys.length ? h("div.sm-scroll", null,
-      sv("svg", { viewBox: `0 0 ${Math.max(mKeys.length * W, 120)} ${H + 22}`, style: `width:${Math.max(mKeys.length * W, 120)}px;height:${H + 22}px`, class: "sm-trend", role: "img", "aria-label": "ימי היעדרות לפי חודש" },
-        ...mKeys.map((k, i) => { let y = H; const g = sv("g", null, sv("title", null, `${MONTHS[Number(k.slice(5)) - 1]}: ${[...mo.get(k)].map(([r, n]) => `${r} ${n}`).join(", ")}`));
-          for (const [r, n] of mo.get(k)) { const hh = n / mMax * (H - 28); y -= hh; g.append(sv("rect", { x: i * W + 8, y, width: W - 16, height: hh, rx: 3, fill: rColor(r) })); }
-          const tot = [...mo.get(k).values()].reduce((a, b) => a + b, 0);
-          g.append(sv("text", { x: i * W + W / 2, y: y - 4, "text-anchor": "middle", class: "sm-ax" }, tot));
-          g.append(sv("text", { x: i * W + W / 2, y: H + 15, "text-anchor": "middle", class: "sm-ax" }, MONTHS[Number(k.slice(5)) - 1])); return g; }))) : h("div.muted", null, "אין נתונים"));
+    // over time, stacked by reason: by week up to two months, by month beyond that
+    const today = todayISO(), lastD = dd.reduce((a, x) => (x.d > a ? x.d : a), today);
+    const end = db.to < lastD ? db.to : lastD;
+    const weekly = (parseISO(db.to) - parseISO(db.from)) / 864e5 <= 62;
+    const bucket = d => (weekly ? weekKey(d) : d.slice(0, 7));
+    const mo = new Map();
+    for (let d = db.from; d <= end; d = addDays(d, 1)) if (!mo.has(bucket(d))) mo.set(bucket(d), new Map());
+    dd.forEach(x => { const m = mo.get(bucket(x.d)); if (m) m.set(x.r, (m.get(x.r) || 0) + 1); });
+    const total = m => [...m.values()].reduce((a, b) => a + b, 0);
+    const mMax = Math.max(1, ...[...mo.values()].map(total));
+    const label = k => { if (!weekly) return [MONTHS[Number(k.slice(5)) - 1], k.slice(0, 4)];
+      const p = hebParts(parseISO(k)); return p ? [`${p.day} ${p.month}`, dm(k)] : [dm(k), ""]; };
+    const tip = h("div.db-tip", { role: "status" });
+    const monthCard = h("section.sm-card.wide.db-time", null,
+      h("div.sm-th", null, h("h3", null, "ימי היעדרות לאורך זמן"), h("small.muted", null, weekly ? "לפי שבוע" : "לפי חודש")),
+      h("div.db-keys", null, rArr.map(([r]) => h("span", null, h("i", { style: `background:${rColor(r)}` }), r))),
+      h("div.db-cols", null, [...mo].map(([k, m]) => {
+        const [a1, a2] = label(k), n = total(m), parts = rArr.filter(([r]) => m.get(r));
+        const text = `${weekly ? "שבוע " : ""}${a1}: ${n}` + (n ? ` (${parts.map(([r]) => `${r} ${m.get(r)}`).join(", ")})` : "");
+        const show = () => { tip.textContent = text; };
+        return h("button.db-col", { type: "button", title: text, "aria-label": text, on: { click: show, mouseenter: show, focus: show } },
+          h("span.db-stack", null, h("b", null, n), parts.map(([r]) => h("i", { style: `height:${m.get(r) / mMax * 82}%;background:${rColor(r)}` }))),
+          h("span.db-x", null, a1), h("small", null, a2));
+      })), tip);
 
     // weekdays
     const wdc = [0, 1, 2, 3, 4, 5].map(d => [DAYS[d], dd.filter(x => x.w === d).length]);
@@ -1045,15 +1058,22 @@
     const byT = new Map();
     dd.forEach(x => { const o = byT.get(x.t) || byT.set(x.t, { t: x.t, days: 0, les: 0, fil: 0, r: new Map() }).get(x.t); o.days++; o.r.set(x.r, (o.r.get(x.r) || 0) + 1); });
     ll.forEach(x => { const o = byT.get(x.t); if (o) { o.les++; o.fil += x.f; } });
-    const tArr = [...byT.values()].sort((a, b) => b.days - a.days || b.les - a.les || a.t.localeCompare(b.t, "he"));
+    const topR = x => [...x.r].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "he"))[0];
+    const COLS = [["t", "מורה", x => x.t], ["days", "ימי היעדרות", x => x.days], ["les", "שיעורים", x => x.les], ["un", "לא מולאו", x => x.les - x.fil], ["r", "סיבות", x => topR(x)[0]]];
+    const S = db.sort, get = COLS.find(c => c[0] === S.k)[2];
+    const cmp = (a, b) => { const x = get(a), y = get(b); return (typeof x === "number" ? x - y : x.localeCompare(y, "he")) * S.dir; };
+    const tArr = [...byT.values()].sort((a, b) => cmp(a, b) || b.days - a.days || b.les - a.les || a.t.localeCompare(b.t, "he"));
     const tMax = Math.max(1, ...tArr.map(x => x.days)), shown = db.all ? tArr : tArr.slice(0, 12);
+    const th = ([k, t]) => h("th", { class: k === "t" || k === "r" ? "" : "num", "aria-sort": S.k === k ? (S.dir > 0 ? "ascending" : "descending") : null },
+      h("button", { type: "button", on: { click: () => { db.sort = { k, dir: S.k === k ? -S.dir : k === "t" || k === "r" ? 1 : -1 }; paintDash(); } } },
+        t, h("span.db-arrow", { "aria-hidden": "true" }, S.k === k ? (S.dir > 0 ? "▲" : "▼") : "↕")));
     const whoCard = h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, `מי נעדר הכי הרבה (${tArr.length} מורים)`),
-        tArr.length > 12 ? h("button.chip", { type: "button", on: { click: () => { db.all = !db.all; paintDash(); } } }, db.all ? "הצגת הראשונים בלבד" : "הצגת כולם") : null),
-      h("div.sm-scroll", null, h("table.sm-table", null,
-        h("thead", null, h("tr", null, h("th", null, "מורה"), h("th", null, "ימי היעדרות"), h("th"), h("th", null, "שיעורים"), h("th", null, "לא מולאו"), h("th", null, "סיבות"))),
-        h("tbody", null, shown.map(x => h("tr", null, h("td", null, x.t), h("td", null, x.days),
-          h("td.dbar", null, h("span.sb-t", null, h("i", { style: `width:${Math.max(3, x.days / tMax * 100)}%` }))),
-          h("td", null, x.les), h("td", { class: x.les - x.fil ? "" : "zero" }, x.les - x.fil),
+        tArr.length > 12 ? h("button.chip", { type: "button", on: { click: () => { db.all = !db.all; paintDash(); } } }, db.all ? "הצגת 12 הראשונים" : `הצגת כל ${tArr.length}`) : null),
+      h("div.db-scroll", null, h("table.db-table", null,
+        h("thead", null, h("tr", null, COLS.map(th))),
+        h("tbody", null, shown.map(x => h("tr", null, h("td", null, x.t),
+          h("td.num", null, h("span.db-meter", null, h("b", null, x.days), h("span", null, h("i", { style: `width:${x.days / tMax * 100}%` })))),
+          h("td.num", null, x.les), h("td", { class: x.les - x.fil ? "num" : "num zero" }, x.les - x.fil),
           h("td", null, [...x.r].sort((a, b) => b[1] - a[1]).map(([r, n]) => h("span.dchip", { style: `--c:${rColor(r)}` }, `${r} ${n}`)))))))),
       h("p.muted.sm-foot", null, "הנתונים לפי שוטף, בתקופה ובסינון שנבחרו. ימי היעדרות כוללים כל סיבה."));
 
@@ -1079,17 +1099,7 @@
     const fArr = [...fc].sort((a, b) => b[1] - a[1]), fMax = Math.max(1, ...fArr.map(x => x[1]));
     const coverCard = h("section.sm-card", null, h("h3", null, `מי מילא הכי הרבה מקום (${ff.length} שעות)`), fArr.length ? bars(fArr.slice(0, 12), fMax) : h("div.muted", null, "אין מילויים"));
 
-    // weeks
-    const wk = new Map(); dd.forEach(x => { const k = weekKey(x.d); wk.set(k, (wk.get(k) || 0) + 1); });
-    const wKeys = [...wk.keys()].sort(), wMax = Math.max(1, ...wk.values());
-    const Wd = 30, Hd = 100;
-    const weekCard = h("section.sm-card", null, h("h3", null, "ימי היעדרות לפי שבוע"), wKeys.length ? h("div.sm-scroll", null,
-      sv("svg", { viewBox: `0 0 ${Math.max(wKeys.length * Wd, 120)} ${Hd + 20}`, style: `width:${Math.max(wKeys.length * Wd, 120)}px;height:${Hd + 20}px`, class: "sm-trend", role: "img", "aria-label": "ימי היעדרות לפי שבוע" },
-        ...wKeys.map((k, i) => { const n = wk.get(k), hh = n / wMax * (Hd - 8);
-          return sv("g", null, sv("title", null, `שבוע ${dm(k)}: ${n}`), sv("rect", { x: i * Wd + 5, y: Hd - hh, width: Wd - 10, height: hh, rx: 3, fill: "var(--accent)" }),
-            sv("text", { x: i * Wd + Wd / 2, y: Hd + 13, "text-anchor": "middle", class: "sm-ax" }, dm(k).slice(0, 5))); }))) : h("div.muted", null, "אין נתונים"));
-
-    $("#dashOut").replaceChildren(filters, stats, h("div.sm-grid", null, monthCard, reasonCard, wdCard, weekCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard])), whoCard);   // the principal's page has no ranking of substitutes
+    $("#dashOut").replaceChildren(filters, stats, monthCard, h("div.sm-grid", null, reasonCard, wdCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard])), whoCard);   // the principal's page has no ranking of substitutes
   }
 
   // ── week ─────────────────────────────────────────────────────────────
@@ -3176,7 +3186,7 @@
   const PX_TABS = [["dash", "סקירה"], ["sum", "תלמידים"], ["fill", "יומנים"], ["att", "נוכחות"], ["taught", "שיעורים"]];
   const PX_PARTS = {     // screen -> the blocks that can be hidden, by their own titles
     today: ["מספרים", "חריגות", "מי נעדר היום"],
-    dash: ["מספרים", "לפי סיבה", "לפי חודש", "לפי יום בשבוע", "מי נעדר הכי הרבה", "מתי נשארו שיעורים בלי ממלא מקום", "כיתות שנפגעו", "מקצועות שנפגעו", "ימי היעדרות לפי שבוע"],
+    dash: ["מספרים", "לפי סיבה", "ימי היעדרות לאורך זמן", "לפי יום בשבוע", "מי נעדר הכי הרבה", "מתי נשארו שיעורים בלי ממלא מקום", "כיתות שנפגעו", "מקצועות שנפגעו"],
     sum: ["לפי סוג אירוע", "לפי שבוע", "מתי זה קורה", "לפי כיתה", "לפי מקצוע", "לפי תלמיד"],
     fill: ["מספרים", "אחוז הגשה לפי יום", "דוחות חסרים לפי כיתה", "פירוט"],
     att: ["מספרים", "חיסורים ואיחורים לאורך זמן", "אירועים לפי כיתה", "לפי שעה ביום", "לפי סוג אירוע", "פירוט"],
