@@ -321,6 +321,34 @@
     return btn;
   }
 
+  /** "from – to": picking a date changes nothing until "הצגה" is pressed. */
+  function dateRange({ from, to, onApply, cls = "fills-dates", labels = ["מתאריך", "עד"] }) {
+    let a = from, b = to;
+    const go = h("button.btn.primary.dr-go", { type: "button", on: { click: () => (a <= b ? onApply(a, b) : onApply(b, a)) } }, "הצגה");
+    return h("div." + cls, null,
+      datePicker({ value: a, allowSat: true, label: labels[0], onPick: d => { a = d; go.classList.add("wait"); } }),
+      datePicker({ value: b, allowSat: true, label: labels[1], onPick: d => { b = d; go.classList.add("wait"); } }), go);
+  }
+  /** A list with its own visible sort buttons. keys: [[title, get(item)]]; start: [index, direction] or null (as given). */
+  const SORTS = {};
+  const sortCmp = (a, b) => (typeof a === "number" ? a - b : String(a).localeCompare(String(b), "he", { numeric: true }));
+  function sortable(id, items, keys, render, start = null) {
+    const box = h("div");
+    const paint = () => {
+      const s = SORTS[id] || start;
+      const list = s ? items.slice().sort((x, y) => sortCmp(keys[s[0]][1](x), keys[s[0]][1](y)) * s[1]) : items;
+      box.replaceChildren(h("div.sort-ctl", null, h("span", null, "מיון:"), keys.map(([t, get], i) => {
+        const on = s && s[0] === i;
+        return h("button", { type: "button", class: on ? "on" : "", "aria-pressed": String(!!on), on: { click: () => {
+          SORTS[id] = [i, on ? -s[1] : typeof get(items[0]) === "number" ? -1 : 1]; paint(); } } }, t, h("i", { "aria-hidden": "true" }, on ? (s[1] > 0 ? " ▲" : " ▼") : " ↕"));
+      })), render(list));
+    };
+    if (items.length > 1) paint(); else box.append(render(items));
+    return box;
+  }
+  /** "א' 1 (מילוי מקום)", "ה' 1 (שיעור ידני)": the same class. */
+  const plainCls = c => String(c || "").replace(/\s*\([^()]*\)/g, "").trim();
+
   // ── login ────────────────────────────────────────────────────────────
   function showLogin() {
     $("#app").classList.add("hidden");
@@ -341,7 +369,7 @@
   document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showView(b.dataset.view)));
 
   // ── summary (ריכוז): events per student, class, subject; from report 161, read only ──
-  const sm = { form: null, picked: new Set(), div: "", from: "", to: "", custom: false, data: null, notes: null,
+  const sm = { form: null, picked: new Set(), sort: null, div: "", from: "", to: "", custom: false, data: null, notes: null,
     off: new Set(), f: { c: "", m: "", u: "" }, onlyUnj: false, onlyFlag: false, pct: 10, open: null };
   try { const p = Number(localStorage.getItem("sumPct")); if (p >= 1 && p <= 100) sm.pct = p; } catch (e) { /* no storage */ }
   // Liquid Glass palette: blues and violets for the ordinary, orange/rose only for what needs attention
@@ -561,10 +589,8 @@
       picked.length > 1 ? h("button.smx-clear", { type: "button", on: { click: () => { sm.picked.clear(); paintSumBar(); smRefresh(true); } } }, "ניקוי") : null);
     const chips = f.divisions.map(d => h("button.chip", { type: "button", class: !sm.custom && sm.div === d.id ? "on" : "", on: { click: () => {
       sm.custom = false; sm.div = d.id; sm.from = fromDmy(d.from); sm.to = fromDmy(d.to); paintSumBar(); smRefresh(); } } }, d.label));
-    chips.push(h("button.chip", { type: "button", class: sm.custom ? "on" : "", on: { click: () => { sm.custom = true; paintSumBar(); smRefresh(); } } }, "תאריכים"));
-    const dates = sm.custom ? h("div.fills-dates", null,
-      datePicker({ value: sm.from, allowSat: true, label: "מתאריך", onPick: d => { sm.from = d; if (sm.to < d) sm.to = d; paintSumBar(); smRefresh(); } }),
-      datePicker({ value: sm.to, allowSat: true, label: "עד", onPick: d => { sm.to = d; if (sm.from > d) sm.from = d; paintSumBar(); smRefresh(); } })) : null;
+    chips.push(h("button.chip", { type: "button", class: sm.custom ? "on" : "", on: { click: () => { sm.custom = true; paintSumBar(); } } }, "תאריכים"));
+    const dates = sm.custom ? dateRange({ from: sm.from, to: sm.to, onApply: (a, b) => { sm.from = a; sm.to = b; paintSumBar(); smRefresh(); } }) : null;
     const go = h("span.smx-status", { id: "sumStatus", role: "status", hidden: !sm.busy }, sm.busy);
     bar.replaceChildren(...[h("div.smx-pick", null, pick, go), picked.length ? sel : null, h("div.chips", null, chips), dates].filter(Boolean));
   }
@@ -731,28 +757,29 @@
       h("div.stat", null, h("b", null, stud.size), h("span", null, "תלמידים עם אירוע")),
       sm.notes ? h("div.stat", null, h("b", null, Object.values(sm.notes).reduce((a, n) => a + n, 0)), h("span", null, "הערות מעקב (כל השנה)")) : null);
 
-    // donut
-    const tot = ev.length, R = 52, C = 2 * Math.PI * R;
+    // donut, its legend under it
+    const tot = ev.length, R = 52, C = 2 * Math.PI * R, parts = [...by].filter(([, n]) => n), gap = parts.length > 1 ? 2.5 : 0;
     let acc = 0;
     const donut = sv("svg", { viewBox: "0 0 140 140", class: "sm-donut", role: "img", "aria-label": "התפלגות אירועים לפי סוג" },
-      sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: "var(--line)", "stroke-width": 20 }),
-      ...[...by].filter(([, n]) => n).map(([t, n]) => { const len = n / tot * C, c = sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: tColor(t), "stroke-width": 20,
-        "stroke-dasharray": `${len} ${C - len}`, "stroke-dashoffset": -acc, transform: "rotate(-90 70 70)" }); acc += len; return c; }),
-      sv("text", { x: 70, y: 76, "text-anchor": "middle", class: "sm-donut-n" }, tot));
-    const legend = h("div.sm-legend", null, [...by].map(([t, n]) => h("div", null, h("i", { style: `background:${tColor(t)}` }), h("span", null, t),
-      h("b", null, n), h("span.muted", null, tot ? `${Math.round(n / tot * 100)}%` : ""))));
-    const pie = h("section.sm-card", null, h("h3", null, "לפי סוג אירוע"), h("div.sm-pie", null, donut, legend));
+      ...parts.map(([t, n]) => { const len = n / tot * C, seen = Math.max(1.5, len - gap), c = sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: tColor(t), "stroke-width": 22,
+        "stroke-dasharray": `${seen} ${C - seen}`, "stroke-dashoffset": -acc, transform: "rotate(-90 70 70)" }, sv("title", null, `${t}: ${n}`)); acc += len; return c; }),
+      sv("text", { x: 70, y: 72, "text-anchor": "middle", class: "sm-donut-n" }, tot), sv("text", { x: 70, y: 88, "text-anchor": "middle", class: "sm-donut-l" }, "אירועים"));
+    const legend = sortable("sm-type", [...by], [["סוג", x => x[0]], ["אירועים", x => x[1]]], list => h("div.db-legend", null, list.map(([t, n]) => h("div", null, h("i", { style: `background:${tColor(t)}` }), h("span", null, t),
+      h("b", null, n), h("small", null, tot ? `${Math.round(n / tot * 100)}%` : "")))), [1, -1]);
+    const pie = h("section.sm-card", null, h("h3", null, "לפי סוג אירוע"), h("div.db-pie", null, donut, legend));
 
     // weeks
     const wk = new Map();
     for (const e of ev) { const k = weekKey(e.d); const m = wk.get(k) || wk.set(k, new Map()).get(k); m.set(e.t, (m.get(e.t) || 0) + 1); }
-    const weeks = [...wk.keys()].sort(), max = Math.max(1, ...[...wk.values()].map(m => [...m.values()].reduce((a, b) => a + b, 0)));
-    const W = 32, H = 110;
-    const trend = h("section.sm-card", null, h("h3", null, "לפי שבוע"),
-      weeks.length ? h("div.sm-scroll", null, sv("svg", { viewBox: `0 0 ${Math.max(weeks.length * W, 80)} ${H + 18}`, style: `width:${Math.max(weeks.length * W, 80)}px;height:${H + 18}px`, class: "sm-trend", role: "img", "aria-label": "אירועים לפי שבוע" },
-        ...weeks.map((k, i) => { let y = H; const g = sv("g", null, sv("title", null, `שבוע ${dm(k)}: ${[...wk.get(k)].map(([t, n]) => `${t} ${n}`).join(", ")}`));
-          for (const [t, n] of [...wk.get(k)]) { const hh = n / max * (H - 6); y -= hh; g.append(sv("rect", { x: i * W + 4, y, width: W - 8, height: hh, rx: 2, fill: tColor(t) })); }
-          g.append(sv("text", { x: i * W + W / 2, y: H + 13, "text-anchor": "middle", class: "sm-ax" }, dm(k).slice(0, 5))); return g; }))) : h("div.muted", null, "אין אירועים"));
+    const weeks = [...wk.keys()].sort(), total = m => [...m.values()].reduce((a, b) => a + b, 0), max = Math.max(1, ...[...wk.values()].map(total)), every = Math.ceil(weeks.length / 10);
+    const tip = h("div.db-tip", { role: "status" });
+    const trend = h("section.sm-card.wide.db-time", null, h("h3", null, "לפי שבוע"), weeks.length ? [h("div.db-cols", null, weeks.map((k, i) => {
+      const m = wk.get(k), p = hebParts(parseISO(k)), text = `שבוע ${p ? p.day + " " + p.month : dm(k)}: ${total(m)} (${[...m].map(([t, n]) => `${t} ${n}`).join(", ")})`;
+      const show = () => { tip.textContent = text; };
+      return h("button.db-col", { type: "button", title: text, "aria-label": text, on: { click: show, mouseenter: show, focus: show } },
+        h("span.db-stack", null, h("b", null, total(m)), on.filter(t => m.get(t)).map(t => h("i", { style: `height:${m.get(t) / max * 82}%;background:${tColor(t)}` }))),
+        h("small", null, i % every === 0 ? dm(k) : "\u00a0"));
+    })), tip] : h("div.muted", null, "אין אירועים"));
 
     // weekday x hour
     const grid = new Map(); let gmax = 0;
@@ -767,8 +794,9 @@
     // classes / subjects
     const cnt = (key) => { const m = new Map(); for (const e of ev) { const k = e[key] || "—"; m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => a[0].localeCompare(b[0], "he")); };
     const classes = cnt("c"), subjects = cnt("m");
-    const classCard = classes.length > 1 ? h("section.sm-card", null, h("h3", null, "לפי כיתה"), bars(classes, Math.max(...classes.map(x => x[1])))) : null;
-    const subjCard = subjects.length > 1 ? h("section.sm-card", null, h("h3", null, "לפי מקצוע"), bars(subjects, Math.max(...subjects.map(x => x[1])))) : null;
+    const nameNum = name => [[name, x => x[0]], ["אירועים", x => x[1]]];
+    const classCard = classes.length > 1 ? h("section.sm-card", null, h("h3", null, "לפי כיתה"), sortable("sm-cls", classes, nameNum("כיתה"), list => bars(list, Math.max(...classes.map(x => x[1]))), [0, 1])) : null;
+    const subjCard = subjects.length > 1 ? h("section.sm-card", null, h("h3", null, "לפי מקצוע"), sortable("sm-subj", subjects, nameNum("מקצוע"), list => bars(list, Math.max(...subjects.map(x => x[1]))), [0, 1])) : null;
 
     // students: alphabetical, never ordered by severity; a flag over the threshold
     const flagOf = r => !partial && r.bad && (r.l ? r.bad / r.l * 100 >= sm.pct : r.bad >= (window.PX_N || 5));
@@ -778,6 +806,12 @@
       return { ...s, mine, bad, byT: on.map(t => mine.filter(e => e.t === t).length), n: sm.notes ? (sm.notes[s.s] || 0) : null };
     }).sort((a, b) => a.c.localeCompare(b.c, "he") || a.s.localeCompare(b.s, "he"));
     const shown = rows.filter(r => (!partial || r.mine.length) && (!sm.onlyFlag || flagOf(r)));
+    const heads = [["s", "תלמיד", r => r.s], ["c", "כיתה", r => r.c], ["l", "שיעורים", r => r.l || 0], ...on.map((t, i) => ["t:" + t, t, r => r.byT[i]]),
+      ...(sm.notes ? [["n", "הערות", r => r.n || 0]] : []), ["p", "אחוז", r => (r.l ? r.bad / r.l : 0)]];
+    const by_ = sm.sort && heads.find(x => x[0] === sm.sort.k);
+    if (by_) shown.sort((a, b) => sortCmp(by_[2](a), by_[2](b)) * sm.sort.dir);
+    const setSort = (k) => { const same = sm.sort && sm.sort.k === k; sm.sort = { k, dir: same ? -sm.sort.dir : k === "s" || k === "c" ? 1 : -1 }; paintSum(); };
+    const arrow = k => (sm.sort && sm.sort.k === k ? (sm.sort.dir > 0 ? " ▲" : " ▼") : " ↕");
     // the threshold acts at once (each step of the arrows, each digit); with a subject/teacher filter the percent means nothing, so it says so
     let pctT;
     const pctIn = h("input.input.sm-pct", { type: "number", inputmode: "numeric", min: 1, max: 100, value: sm.pct, "aria-label": "אחוז סף", disabled: partial, on: { input: e => {
@@ -789,7 +823,7 @@
     const pctOn = haveLessons && !partial;
     const flagBar = h("div.sm-flagbar", null,
       h("div.sm-flagrow", null,
-        h("span", null, haveLessons ? "🚩 דגל לתלמיד שהאירועים השליליים שלו (בלי חיזוק חיובי) הם לפחות" : "🚩 דגל לתלמיד עם לפחות 5 אירועים שליליים (בדוח אין מספר שיעורים, אז לא מחשבים אחוז)"),
+        h("span", null, haveLessons ? "🚩 דגל לתלמיד שהאירועים השליליים שלו הם לפחות" : "🚩 דגל לתלמיד עם לפחות 5 אירועים שליליים (בדוח אין מספר שיעורים, אז לא מחשבים אחוז)"),
         haveLessons ? pctIn : null, haveLessons ? h("span", null, "% מהשיעורים שלו") : null),
       h("div.sm-flagrow", null,
         partial ? h("span.muted", null, "הדגלים כבויים כשמסננים לפי מקצוע או מורה, כי מספר השיעורים הוא של כל התלמיד.")
@@ -800,7 +834,8 @@
       h("div", null, h("i", { style: `background:${tColor(e.t)}` }), h("b", null, e.t), h("span", null, `${dayName(e.d)} ${dm(e.d)}${e.h ? ` · שעה ${e.h}` : ""}`),
         h("span.muted", null, [e.m, e.u].filter(Boolean).join(" · ")), e.j ? h("span.tag", null, "מוצדק") : null)));
     const pctOf = r => !partial && r.l && r.bad ? `${(r.bad / r.l * 100).toFixed(1).replace(/\.0$/, "")}%` : "";
-    const cardsList = h("div.sm-cards", null, shown.map(r => {
+    const cardSort = h("div.sort-ctl", null, h("span", null, "מיון:"), heads.map(([k, t]) => h("button", { type: "button", class: sm.sort && sm.sort.k === k ? "on" : "", on: { click: () => setSort(k) } }, t, arrow(k))));
+    const cardsList = h("div.sm-cards", null, cardSort, shown.map(r => {
       const open = sm.open === r.s + "|" + r.c, fl = flagOf(r), toggle = () => { sm.open = open ? null : r.s + "|" + r.c; paintSum(); };
       return h("div.sm-stu", { class: (fl ? "flag " : "") + (open ? "open" : ""), tabindex: r.mine.length ? 0 : null, on: r.mine.length ? { click: toggle } : {} },
         h("div.sm-stu-top", null, h("b.sm-stu-name", null, r.s), fl ? h("span.sm-flag", null, "🚩 דגל") : null, pctOf(r) ? h("span.sm-stu-pct", null, pctOf(r)) : null),
@@ -810,8 +845,8 @@
         open ? evList(r) : null);
     }));
     const tbl = h("table.sm-table", null,
-      h("thead", null, h("tr", null, h("th", null, "תלמיד"), h("th", null, "כיתה"), h("th", null, "שיעורים"), on.map(t => h("th", { style: `color:${tColor(t)}` }, t)),
-        sm.notes ? h("th", null, "הערות") : null, h("th", null, "אחוז"), h("th"))),
+      h("thead", null, h("tr", null, heads.map(([k, t]) => h("th.sm-th-sort", { "aria-sort": sm.sort && sm.sort.k === k ? (sm.sort.dir > 0 ? "ascending" : "descending") : null },
+        h("button", { type: "button", style: k.startsWith("t:") ? `color:${tColor(t)}` : "", on: { click: () => setSort(k) } }, t, arrow(k)))), h("th"))),
       h("tbody", null, shown.flatMap(r => {
         const open = sm.open === r.s + "|" + r.c, fl = flagOf(r);
         const tr = h("tr", { class: (fl ? "flag " : "") + (open ? "open" : ""), tabindex: r.mine.length ? 0 : null, on: r.mine.length ? { click: () => { sm.open = open ? null : r.s + "|" + r.c; paintSum(); },
@@ -827,11 +862,12 @@
     const dl = h("button.btn.dl", { type: "button", on: { click: () => csvOut(shown, on) } }, icon("download"), "אקסל");
     const tableCard = h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, `לפי תלמיד (${shown.length})`), dl), flagBar,
       shown.length ? [h("div.sm-scroll", null, tbl), cardsList] : h("div.muted", null, "אין תלמידים לתצוגה"),
-      h("p.muted.sm-foot", null, partial ? "בסינון לפי מקצוע או מורה אין אחוזים ודגלים, כי מספר השיעורים הוא של כל התלמיד." : "הרשימה לפי סדר האלף־בית, בלי דירוג. אחוז = אירועים מכלל השיעורים של התלמיד בתקופה."));
+      h("p.muted.sm-foot", null, partial ? "בסינון לפי מקצוע או מורה אין אחוזים ודגלים, כי מספר השיעורים הוא של כל התלמיד." : "לחיצה על כותרת ממיינת. אחוז = אירועים מכלל השיעורים של התלמיד בתקופה."));
 
     const sc = sm.scope, scope = sc ? h("div.smx-scope", null, h("b", null, sc.names.slice(0, 4).join(" · ") + (sc.names.length > 4 ? ` ועוד ${sc.names.length - 4}` : "")),
       h("span", null, `${sc.period} · ${dm(sc.from)}–${dm(sc.to)}`)) : null;
-    out.replaceChildren(...[scope, filters, typeChips, stats, h("div.sm-grid", null, pie, trend, heat, classCard, subjCard), tableCard].filter(Boolean));
+    for (const [card, t] of [[trend, `${weeks.length} שבועות`], [pie, `${tot} אירועים`], [heat, `${tot} אירועים`], [classCard, `${classes.length} כיתות`], [subjCard, `${subjects.length} מקצועות`], [tableCard, `${shown.length} תלמידים`]]) if (card) card.dataset.nav = t;
+    out.replaceChildren(...[scope, filters, typeChips, stats, trend, h("div.sm-grid", null, pie, heat, classCard, subjCard), tableCard].filter(Boolean));
   }
 
   function csvOut(rows, types) {
@@ -889,9 +925,7 @@
       fills.dl = dl;
       bar.replaceChildren(
         h("div.chips", null, chip("החודש", ...m0), chip("חודש קודם", ...m1), chip("כל השנה", schoolYearStart(), iso(new Date()))),
-        h("div.fills-dates", null,
-          datePicker({ value: fills.from, allowSat: true, label: "מתאריך", onPick: d => setRange(d, fills.to < d ? d : fills.to) }),
-          datePicker({ value: fills.to, allowSat: true, label: "עד", onPick: d => setRange(fills.from > d ? d : fills.from, d) })),
+        dateRange({ from: fills.from, to: fills.to, onApply: setRange }),
         seg);
     }
     function paintOut() {
@@ -949,6 +983,7 @@
     if (k === "all") return [schoolYearStart(), `${Number(schoolYearStart().slice(0, 4)) + 1}-06-30`];
     return [db.from, db.to];
   }
+  db.leave = () => { if (!db.focus) return; db.focus = null; db.range = "year"; db.from = db.to = ""; db.data = null; db.f = { t: "", r: "", c: "", m: "", w: "" }; };
   function loadDash() {
     if (!db.from) [db.from, db.to] = dashRange(db.range);
     paintDashBar();
@@ -957,10 +992,8 @@
   function paintDashBar() {
     const bar = $("#dashBar");
     const chip = (k, t) => h("button.chip", { type: "button", class: db.range === k ? "on" : "", on: { click: () => {
-      db.range = k; if (k !== "custom") [db.from, db.to] = dashRange(k); db.data = null; paintDashBar(); if (k !== "custom") fetchDash(); } } }, t);
-    const dates = db.range === "custom" ? h("div.fills-dates", null,
-      datePicker({ value: db.from, allowSat: true, label: "מתאריך", onPick: d => { db.from = d; if (db.to < d) db.to = d; paintDashBar(); fetchDash(); } }),
-      datePicker({ value: db.to, allowSat: true, label: "עד", onPick: d => { db.to = d; if (db.from > d) db.from = d; paintDashBar(); fetchDash(); } })) : null;
+      db.range = k; db.focus = null; if (k !== "custom") [db.from, db.to] = dashRange(k); db.data = null; paintDashBar(); if (k !== "custom") fetchDash(); } } }, t);
+    const dates = db.range === "custom" ? dateRange({ from: db.from, to: db.to, onApply: (a, b) => { db.from = a; db.to = b; db.data = null; paintDashBar(); fetchDash(); } }) : null;
     put(bar, h("div.chips", null, chip("month", "החודש"), chip("prev", "חודש קודם"), chip("year", "מתחילת השנה"), chip("all", "כל השנה"), chip("custom", "תאריכים")), dates,
       db.busy ? h("span.smx-status", { role: "status" }, "מעדכן…") : null);
   }
@@ -972,7 +1005,7 @@
     try {
       const r = await api(`/api/dashboard?from=${db.from}&to=${db.to}`);
       if (my !== db.seq) return;
-      db.data = r; db.f = { t: "", r: "", c: "", m: "", w: "" };
+      db.data = r; db.f = { t: "", r: "", c: "", m: "", w: "", ...(db.focus && db.focus.f) };
     } catch (err) {
       if (my !== db.seq) return;
       db.busy = false; db.data = null; out.classList.remove("smx-busy"); paintDashBar();
@@ -988,14 +1021,16 @@
     const wd = iso_ => parseISO(iso_).getDay();
     const lessonInfo = l => objInfo({ label: l, group: true });
     // every row once, with its class and subject
-    const lessons = D.lessons.map(x => { const i = lessonInfo(x.l); return { ...x, c: i.cls || "—", m: i.subject || "—", w: wd(x.d) }; });
+    const lessons = D.lessons.map(x => { const i = lessonInfo(x.l); return { ...x, c: plainCls(i.cls) || "—", m: i.subject || "—", w: wd(x.d) }; });
     const fills = D.fills.map(x => ({ ...x, w: wd(x.d) }));
     const days = D.days.map(x => ({ ...x, w: wd(x.d) }));
     const uniq = (arr, k) => [...new Set(arr.map(x => x[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "he"));
     const okDay = x => (!F.t || x.t === F.t) && (!F.r || x.r === F.r) && (F.w === "" || String(x.w) === F.w);
     const okLes = x => okDay(x) && (!F.c || x.c === F.c) && (!F.m || x.m === F.m);
     const okFill = x => (!F.c || x.c === F.c) && (!F.m || x.m === F.m) && (F.w === "" || String(x.w) === F.w) && (!F.t || x.i === F.t) ;
-    const dd = days.filter(okDay), ll = lessons.filter(okLes), ff = fills.filter(okFill);
+    const ll = lessons.filter(okLes), ff = fills.filter(okFill);
+    let dd = days.filter(okDay);
+    if (db.focus && F.c) { const hit = new Set(ll.map(x => x.t + "|" + x.d)); dd = dd.filter(x => hit.has(x.t + "|" + x.d)); }   // one class: only the days that touched it
     if (!days.length && !fills.length) { out.replaceChildren(h("div.empty-state", null, "אין היעדרויות או מילויי מקום בתקופה הזו")); return; }
 
     const sel = (key, label, vals, fmt = v => v) => vals.length > 1 ? h("select.smx-sel", { "aria-label": label, class: F[key] ? "set" : "",
@@ -1023,7 +1058,7 @@
       sv("text", { x: 70, y: 72, "text-anchor": "middle", class: "sm-donut-n" }, rTot),
       sv("text", { x: 70, y: 88, "text-anchor": "middle", class: "sm-donut-l" }, "ימים"));
     const reasonCard = h("section.sm-card", null, h("h3", null, "לפי סיבה"), h("div.db-pie", null, donut,
-      h("div.db-legend", null, rArr.map(([r, n]) => h("div", null, h("i", { style: `background:${rColor(r)}` }), h("span", null, r), h("b", null, n), h("small", null, `${Math.round(n / rTot * 100)}%`))))));
+      sortable("db-reason", rArr, [["סיבה", x => x[0]], ["ימים", x => x[1]]], list => h("div.db-legend", null, list.map(([r, n]) => h("div", null, h("i", { style: `background:${rColor(r)}` }), h("span", null, r), h("b", null, n), h("small", null, `${Math.round(n / rTot * 100)}%`)))), [1, -1])));
 
     // over time, stacked by reason: by week up to two months, by month beyond that
     const today = todayISO(), lastD = dd.reduce((a, x) => (x.d > a ? x.d : a), today);
@@ -1051,17 +1086,18 @@
       })), tip);
 
     // weekdays
-    const wdc = [0, 1, 2, 3, 4, 5].map(d => [DAYS[d], dd.filter(x => x.w === d).length]);
-    const wdCard = h("section.sm-card", null, h("h3", null, "לפי יום בשבוע"), bars(wdc, Math.max(1, ...wdc.map(x => x[1]))));
+    const wdc = [0, 1, 2, 3, 4, 5].map(d => [DAYS[d], dd.filter(x => x.w === d).length, d]);
+    const wdCard = h("section.sm-card", null, h("h3", null, "לפי יום בשבוע"), sortable("db-wd", wdc, [["יום", x => x[2]], ["ימי היעדרות", x => x[1]]], list => bars(list, Math.max(1, ...wdc.map(x => x[1]))), [0, 1]));
 
     // who is absent most
     const byT = new Map();
     dd.forEach(x => { const o = byT.get(x.t) || byT.set(x.t, { t: x.t, days: 0, les: 0, fil: 0, r: new Map() }).get(x.t); o.days++; o.r.set(x.r, (o.r.get(x.r) || 0) + 1); });
     ll.forEach(x => { const o = byT.get(x.t); if (o) { o.les++; o.fil += x.f; } });
-    const topR = x => [...x.r].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "he"))[0];
+    const byCount = x => [...x.r].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "he"));   // the chips and the sort use one order
+    const topR = x => byCount(x)[0];
     const COLS = [["t", "מורה", x => x.t], ["days", "ימי היעדרות", x => x.days], ["les", "שיעורים", x => x.les], ["un", "לא מולאו", x => x.les - x.fil], ["r", "סיבות", x => topR(x)[0]]];
     const S = db.sort, get = COLS.find(c => c[0] === S.k)[2];
-    const cmp = (a, b) => { const x = get(a), y = get(b); return (typeof x === "number" ? x - y : x.localeCompare(y, "he")) * S.dir; };
+    const cmp = (a, b) => { const x = get(a), y = get(b); return (typeof x === "number" ? x - y : x.localeCompare(y, "he") || (S.k === "r" ? topR(a)[1] - topR(b)[1] : 0)) * S.dir; };
     const tArr = [...byT.values()].sort((a, b) => cmp(a, b) || b.days - a.days || b.les - a.les || a.t.localeCompare(b.t, "he"));
     const tMax = Math.max(1, ...tArr.map(x => x.days)), shown = db.all ? tArr : tArr.slice(0, 12);
     const th = ([k, t]) => h("th", { class: k === "t" || k === "r" ? "" : "num", "aria-sort": S.k === k ? (S.dir > 0 ? "ascending" : "descending") : null },
@@ -1074,7 +1110,7 @@
         h("tbody", null, shown.map(x => h("tr", null, h("td", null, x.t),
           h("td.num", null, h("span.db-meter", null, h("b", null, x.days), h("span", null, h("i", { style: `width:${x.days / tMax * 100}%` })))),
           h("td.num", null, x.les), h("td", { class: x.les - x.fil ? "num" : "num zero" }, x.les - x.fil),
-          h("td", null, [...x.r].sort((a, b) => b[1] - a[1]).map(([r, n]) => h("span.dchip", { style: `--c:${rColor(r)}` }, `${r} ${n}`)))))))),
+          h("td", null, byCount(x).map(([r, n]) => h("span.dchip", { style: `--c:${rColor(r)}` }, `${r} ${n}`)))))))),
       h("p.muted.sm-foot", null, "הנתונים לפי שוטף, בתקופה ובסינון שנבחרו. ימי היעדרות כוללים כל סיבה."));
 
     // when lessons stay without a substitute: day x hour
@@ -1089,17 +1125,23 @@
 
     // classes and subjects hit by absences
     const cnt = (arr, key) => { const m = new Map(); arr.forEach(x => { const o = m.get(x[key]) || m.set(x[key], { n: 0, u: 0 }).get(x[key]); o.n++; o.u += x.f ? 0 : 1; }); return [...m].sort((a, b) => b[1].n - a[1].n); };
-    const pair = (arr, lim) => { const mx = Math.max(1, ...arr.map(x => x[1].n)); return h("div.sm-bars", null, arr.slice(0, lim).map(([k, o]) => h("div.sm-bar", null,
-      h("span.sb-l", { title: k }, k), h("span.sb-t", null, h("i", { style: `width:${Math.max(2, o.n / mx * 100)}%` })), h("b", null, o.u ? `${o.n} · ${o.u} בלי` : o.n)))); };
-    const clsCard = h("section.sm-card", null, h("h3", null, "כיתות שנפגעו (שיעורים בלי המורה)"), pair(cnt(ll, "c"), 10));
-    const subjCard = h("section.sm-card", null, h("h3", null, "מקצועות שנפגעו"), pair(cnt(ll, "m"), 10));
+    const pair = (id, name, arr) => { const mx = Math.max(1, ...arr.map(x => x[1].n)); return sortable(id, arr, [[name, x => x[0]], ["שיעורים", x => x[1].n], ["בלי ממלא", x => x[1].u]],
+      list => h("div.sm-bars", null, list.map(([k, o]) => h("div.sm-bar", null,
+        h("span.sb-l", { title: k }, k), h("span.sb-t", null, h("i", { style: `width:${Math.max(2, o.n / mx * 100)}%` })), h("b", null, o.u ? `${o.n} · ${o.u} בלי` : o.n)))), [1, -1]); };
+    const clsCard = h("section.sm-card", null, h("h3", null, "כיתות שנפגעו (שיעורים בלי המורה)"), pair("db-cls", "כיתה", cnt(ll, "c")));
+    const subjCard = h("section.sm-card", null, h("h3", null, "מקצועות שנפגעו"), pair("db-subj", "מקצוע", cnt(ll, "m")));
 
     // who covered the most
     const fc = new Map(); ff.forEach(x => fc.set(x.u, (fc.get(x.u) || 0) + 1));
     const fArr = [...fc].sort((a, b) => b[1] - a[1]), fMax = Math.max(1, ...fArr.map(x => x[1]));
-    const coverCard = h("section.sm-card", null, h("h3", null, `מי מילא הכי הרבה מקום (${ff.length} שעות)`), fArr.length ? bars(fArr.slice(0, 12), fMax) : h("div.muted", null, "אין מילויים"));
+    const coverCard = h("section.sm-card", null, h("h3", null, `מי מילא הכי הרבה מקום (${ff.length} שעות)`), fArr.length ? sortable("db-cover", fArr, [["מורה", x => x[0]], ["שעות", x => x[1]]], list => bars(list, fMax), [1, -1]) : h("div.muted", null, "אין מילויים"));
 
-    $("#dashOut").replaceChildren(filters, stats, monthCard, h("div.sm-grid", null, reasonCard, wdCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard])), whoCard);   // the principal's page has no ranking of substitutes
+    for (const [card, t] of [[monthCard, `${dd.length} ימים`], [reasonCard, `${rArr.length} סיבות`], [wdCard, `${dd.length} ימים`], [heat, `${un.length} שיעורים`],
+      [clsCard, `${cnt(ll, "c").length} כיתות`], [subjCard, `${cnt(ll, "m").length} מקצועות`], [whoCard, `${tArr.length} מורים`]]) card.dataset.nav = t;
+    const focus = db.focus ? h("div.db-focus", null, h("div", null, h("b", null, db.focus.title), h("small", null, `${dm(db.from)}–${dm(db.to)}`)),
+      h("button.btn.primary", { type: "button", on: { click: () => { db.leave(); showView("today"); } } }, "חזרה להיום")) : "";
+    $("#dashOut").replaceChildren(focus, filters, stats, monthCard, h("div.sm-grid", null, reasonCard, wdCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard])), whoCard);   // the principal's page has no ranking of substitutes
+    if (db.focus && db.focus.go === "heat") { db.focus.go = ""; setTimeout(() => heat.scrollIntoView({ block: "center" }), 150); }
   }
 
   // ── week ─────────────────────────────────────────────────────────────
@@ -2157,8 +2199,10 @@
       ab.from = addDays(ab.from, span * dir); ab.to = addDays(ab.to, span * dir); loadAbsences();
     } else { let d = addDays(ab.from, dir); if (parseISO(d).getDay() === 6) d = addDays(d, dir); absGo("day", d); }
   }
-  const fromPick = datePicker({ value: ab.from, label: "מ־", allowSat: true, onPick: d => { ab.mode = "range"; ab.from = d; if (ab.to < d) ab.to = d; state.absDate = d; loadAbsences(); } });
-  const toPick = datePicker({ value: ab.to, label: "עד ", allowSat: true, onPick: d => { ab.mode = "range"; ab.to = d; if (ab.from > d) ab.from = d; loadAbsences(); } });
+  const fromPick = datePicker({ value: ab.from, label: "מ־", allowSat: true, onPick: () => absGoBtn.classList.add("wait") });
+  const toPick = datePicker({ value: ab.to, label: "עד ", allowSat: true, onPick: () => absGoBtn.classList.add("wait") });
+  const absGoBtn = h("button.btn.primary.dr-go", { type: "button", on: { click: () => {
+    const [a, b] = [fromPick.getValue(), toPick.getValue()].sort(); ab.mode = "range"; ab.from = a; ab.to = b; state.absDate = a; absGoBtn.classList.remove("wait"); loadAbsences(); } } }, "הצגה");
   $("#newAbsence").onclick = () => openNewAbsence();
   $("#absMore").onclick = () => { ab.more = !ab.more; paintMore(); };
   /** The panel behind "עוד": the free date range, teacher, reason, order and the reports. */
@@ -2194,7 +2238,7 @@
       chip("החודש", ab.mode === "month" && ab.from.slice(0, 7) === t.slice(0, 7), () => absGo("month", t)));
     put($("#absRange"),
       h("button.icon-btn", { type: "button", "aria-label": "הקודם", title: "הקודם", on: { click: () => absStep(-1) } }, icon("prev")),
-      fromPick, toPick,
+      fromPick, toPick, absGoBtn,
       h("button.icon-btn", { type: "button", "aria-label": "הבא", title: "הבא", on: { click: () => absStep(1) } }, icon("next")));
     paintMore();
     const list = $("#absList"), key = `${ab.from}|${ab.to}`;
@@ -2778,8 +2822,8 @@
     ["uncovered", "שיעורים בלי מילוי מקום", "אחוז ומעלה", "מתוך כל השיעורים שהמורה נעדר מהם"],
     ["studentPct", "סימון תלמיד לפי אחוז", "% מהשיעורים", "אירועים שליליים מתוך שיעורי התלמיד, במסך תלמידים"],
     ["studentEvents", "סימון תלמיד לפי מספר", "אירועים ומעלה", "כשאין נתון על מספר השיעורים"],
-    ["fillGood", "ירוק מ־", "%", "אחוז ההגשה שממנו הצבע ירוק"],
-    ["fillWarn", "כתום מ־", "%", "אחוז ההגשה שממנו הצבע כתום"],
+    ["fillGood", "ירוק מ־", "%", "אחוז המילוי שממנו הצבע ירוק"],
+    ["fillWarn", "כתום מ־", "%", "אחוז המילוי שממנו הצבע כתום"],
   ];
   async function pxPrefs() {
     if (!PX.prefs) { const r = await api("/api/prefs"); PX.prefs = r.prefs; PX.limits = r.limits; }
@@ -2805,13 +2849,18 @@
     const out = [];
     const perT = {};
     for (const x of D.days) (perT[x.t] = perT[x.t] || new Set()).add(x.d);
-    for (const [t, s] of Object.entries(perT)) if (s.size >= P.teacherDays) out.push({ lvl: 2, t: `${t}: ${s.size} ימי היעדרות`, tab: "dash" });
+    for (const [t, s] of Object.entries(perT)) if (s.size >= P.teacherDays) out.push({ lvl: 2, t: `${t}: ${s.size} ימי היעדרות`, tab: "dash", f: { t } });
     const perC = {};
-    for (const x of D.lessons) { const c = objInfo({ label: x.l, group: true }).cls; if (c) perC[c] = (perC[c] || 0) + 1; }
-    for (const [c, n] of Object.entries(perC)) if (n >= P.classLoss) out.push({ lvl: 1, t: `כיתה ${c}: ${n} שיעורים בלי המורה`, tab: "dash" });
+    for (const x of D.lessons) { const c = plainCls(objInfo({ label: x.l, group: true }).cls); if (c) perC[c] = (perC[c] || 0) + 1; }
+    for (const [c, n] of Object.entries(perC)) if (n >= P.classLoss) out.push({ lvl: 1, t: `כיתה ${c}: ${n} שיעורים בלי המורה`, tab: "dash", f: { c } });
     const n = D.lessons.length, un = D.lessons.filter(x => !x.f).length, pc = n ? Math.round(un / n * 100) : 0;
-    if (n && pc >= P.uncovered) out.push({ lvl: 2, t: `${pc}% מהשיעורים שנפגעו לא מולאו (${un} מתוך ${n})`, tab: "dash" });
+    if (n && pc >= P.uncovered) out.push({ lvl: 2, t: `${pc}% מהשיעורים שנפגעו לא מולאו (${un} מתוך ${n})`, tab: "dash", go: "heat" });
     return out.sort((a, b) => b.lvl - a.lvl);
+  }
+  /** An alert opens the overview on its own period, filtered to what it is about. */
+  function pxOpenAlert(a, from, to) {
+    Object.assign(db, { range: "custom", from, to, data: null, all: false, focus: { title: a.t, f: a.f || {}, go: a.go || "" } });
+    showView("dash");
   }
   async function loadToday() {
     const out = $("#todayOut");
@@ -2820,27 +2869,30 @@
       const P = await pxPrefs(), now = new Date(), t0 = pxIso(now);
       const from = pxIso(new Date(now.getTime() - P.window * 864e5));
       const [T, W] = await Promise.all([api(`/api/dashboard?from=${t0}&to=${t0}`), api(`/api/dashboard?from=${from}&to=${t0}`)]);
-      const stat = (n, t, c) => h("div.stat", null, h("b", { style: c ? `color:${c}` : "" }, n), h("span", null, t));
       const un = T.lessons.filter(x => !x.f).length;
-      const stats = h("div.sm-stats", null, stat(T.days.length, "מורים נעדרים היום"), stat(T.lessons.length, "שיעורים בלי המורה"),
-        stat(T.lessons.length - un, "מולאו", "var(--ok, #2a9d5c)"), stat(un, "בלי מילוי", un ? "var(--bad, #d64545)" : ""));
-      const rows = T.days.sort((a, b) => a.t.localeCompare(b.t, "he")).map(d => {
+      const stats = h("div.rd-kpis.px-today", null, rdKpi(T.days.length, "מורים נעדרים היום"), rdKpi(T.lessons.length, "שיעורים בלי המורה"),
+        rdKpi(T.lessons.length - un, "מולאו", null, T.lessons.length ? "good" : ""), rdKpi(un, "בלי מילוי", null, un ? "bad" : ""));
+      const people = T.days.slice().sort((a, b) => a.t.localeCompare(b.t, "he")).map(d => {
         const ls = T.lessons.filter(x => x.t === d.t).sort((a, b) => (+a.h || 0) - (+b.h || 0));
-        return h("div.sm-row", null, h("b", null, d.t), h("span.muted", null, ` · ${d.r || "ללא סיבה"}`),
-          h("div.muted", null, ls.length ? ls.map(x => `שעה ${x.h}: ${objInfo({ label: x.l, group: true }).cls || x.l} ${x.f ? "✔ מולא" : "✖ ללא מילוי"}`).join("  ·  ") : "כל היום / ללא שיעורים"));
+        return { t: d.t, r: d.r || "ללא סיבה", ls, un: ls.filter(x => !x.f).length };
       });
+      const person = p => h("div.px-person", null, h("div.px-who", null, h("b", null, p.t), h("span.dchip", { style: `--c:${rColor(p.r)}` }, p.r)),
+        h("div.px-hours", null, p.ls.length ? p.ls.map(x => h("span" + (x.f ? ".ok" : ".no"), null, h("b", null, `שעה ${x.h}`), h("small", null, `${plainCls(objInfo({ label: x.l, group: true }).cls) || x.l} · ${x.f ? "מולא" : "ללא מילוי"}`)))
+          : h("small.muted", null, "ללא שיעורים")));
       const al = pxAlerts(W, P);
-      const alertCard = h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, `חריגות ב־${P.window} הימים האחרונים`)),
-        al.length ? al.map(a => h("div.sm-row", { style: "cursor:pointer", on: { click: () => showView(a.tab) } }, (a.lvl > 1 ? "🔴 " : "🟠 ") + a.t))
-          : h("div.muted", null, "אין חריגות לפי הספים שהגדרת ✔"), h("div.muted", { style: "margin-top:8px" }, "אפשר לשנות את הספים במסך ההגדרות"));
-      out.replaceChildren(stats, alertCard, h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, "מי נעדר היום")),
-        rows.length ? rows : h("div.muted", null, "אף מורה לא נעדר היום ✔")));
+      const alertCard = rdCard("חריגות", `ב־${P.window} הימים האחרונים`,
+        al.length ? h("div.px-alerts", null, al.map(a => h("button" + (a.lvl > 1 ? ".hi" : ""), { type: "button", on: { click: () => pxOpenAlert(a, from, t0) } }, h("i"), h("span", null, a.t), h("em", null, "‹"))))
+          : h("div.muted", null, "אין חריגות לפי הספים שהוגדרו"));
+      const whoNow = rdCard("מי נעדר היום", `${people.length}`, people.length
+        ? sortable("today-who", people, [["מורה", p => p.t], ["שעות", p => p.ls.length], ["בלי מילוי", p => p.un]], list => h("div", null, list.map(person)), [0, 1])
+        : h("div.muted", null, "אף מורה לא נעדר היום"));
+      out.replaceChildren(stats, h("div.rd-grid", null, whoNow, alertCard));
     } catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
   }
   const PX_GROUPS = [
     ["חריגות במסך ״היום״", ["window", "teacherDays", "classLoss", "uncovered"]],
     ["תלמידים", ["studentPct", "studentEvents"]],
-    ["צבעי אחוז ההגשה ביומנים", ["fillGood", "fillWarn"]],
+    ["צבעי אחוז המילוי ביומנים", ["fillGood", "fillWarn"]],
   ];
   async function loadLimits() {
     const out = $("#limitsOut");
@@ -2915,9 +2967,7 @@
     const [a, b] = rdRange(S);
     const seg = h("div.seg-scroll", null, h("div.seg", { role: "group", "aria-label": "תקופה" }, periods.map(([k, t]) =>
       h("button" + (S.per === k ? ".on" : ""), { type: "button", "aria-pressed": String(S.per === k), on: { click: () => { if (k === "custom" && S.per !== "custom") { S.from = a; S.to = b; } S.per = k; reload(); } } }, t))));
-    const dates = S.per === "custom" ? h("div.rd-dates", null,
-      datePicker({ value: S.from, label: "מ־", onPick: v => { S.from = v; reload(); } }),
-      datePicker({ value: S.to, label: "עד", onPick: v => { S.to = v; reload(); } })) : h("span.rd-span", null, a === b ? rdLong(a) : `${rdShort(a)} – ${rdShort(b)} · ${dm(a)}–${dm(b)}`);
+    const dates = S.per === "custom" ? dateRange({ from: S.from, to: S.to, cls: "rd-dates", labels: ["מ־", "עד"], onApply: (x, y) => { S.from = x; S.to = y; reload(); } }) : h("span.rd-span", null, a === b ? rdLong(a) : `${rdShort(a)} – ${rdShort(b)} · ${dm(a)}–${dm(b)}`);
     const sels = filters.map(([k, title]) => {
       const opts = rdUniq(rows, k);
       const v = rdVal(S, k);
@@ -2963,6 +3013,7 @@
 
   // ── pieces ──
   const rdKpi = (value, title, sub, tone) => h("div.rd-kpi" + (tone ? "." + tone : ""), null, h("span", null, title), h("b", null, value), sub ? h("small", null, sub) : null);
+  const rdNav = (card, t) => { card.dataset.nav = t; return card; };
   const rdCard = (title, note, ...kids) => h("section.rd-card", null, h("header", null, h("h3", null, title), note ? (note instanceof Node ? note : h("small", null, note)) : null), ...kids);
   const rdTone = p => p >= (PX.prefs?.fillGood ?? 90) ? "good" : p >= (PX.prefs?.fillWarn ?? 70) ? "warn" : "bad";
   const rdChips = (items, cur, pick) => h("div.seg", { role: "group" }, items.map(([k, t]) => h("button" + (cur === k ? ".on" : ""), { type: "button", "aria-pressed": String(cur === k), on: { click: () => pick(k) } }, t)));
@@ -2982,11 +3033,12 @@
       })),
       h("div.rd-scale", null, `הגובה המרבי: ${top}${unit}`), tip);
   }
-  function rdBars(items, { onPick, cur, max } = {}) {     // [{label, value, text}]
+  function rdBars(items, { onPick, cur, max, id, name = "שם", num = "מספר", start = null, keys } = {}) {     // [{label, value, text}]
     if (!items.length) return h("div.muted", null, "אין נתונים");
     const top = max || Math.max(1, ...items.map(x => x.value));
-    return h("div.rd-bars", null, items.map(x => h("button.rd-bar-row" + (cur === x.label ? ".on" : ""), { type: "button", on: { click: () => onPick && onPick(cur === x.label ? "" : x.label) } },
+    const draw = list => h("div.rd-bars", null, list.map(x => h("button.rd-bar-row" + (cur === x.label ? ".on" : ""), { type: "button", on: { click: () => onPick && onPick(cur === x.label ? "" : x.label) } },
       h("span.rd-l", { title: x.label }, x.label), h("span.rd-track", null, h("i" + (x.tone ? "." + x.tone : ""), { style: `width:${x.value / top * 100}%` })), h("span.rd-v", null, x.text ?? x.value))));
+    return id ? sortable(id, items, keys || [[name, x => x.label], [num, x => x.value]], draw, start) : draw(items);
   }
   /** A sortable table. cols: [{t, get(row), show?(row), num}] ; a click on a row opens detail(row). */
   function rdTable(S, cols, rows, detail, redraw, onRow) {
@@ -3008,7 +3060,7 @@
     };
     add(rdPrinting ? rows.length : 50);
     return h("div", null, h("div.rd-scroll", null, h("table.rd-table", null, h("thead", null, h("tr", null, cols.map((c, i) => h("th" + (c.num ? ".num" : ""), { "aria-sort": sort && sort.i === i ? (sort.dir > 0 ? "ascending" : "descending") : null },
-      h("button", { type: "button", on: { click: () => { S.sort = { i, dir: sort && sort.i === i ? -sort.dir : c.num ? -1 : 1 }; redraw(); } } }, c.t, sort && sort.i === i ? (sort.dir > 0 ? " ▲" : " ▼") : ""))))), body)), more);
+      h("button", { type: "button", on: { click: () => { S.sort = { i, dir: sort && sort.i === i ? -sort.dir : c.num ? -1 : 1 }; redraw(); } } }, c.t, sort && sort.i === i ? (sort.dir > 0 ? " ▲" : " ▼") : " ↕"))))), body)), more);
   }
   const rdList = lines => h("div.rd-list", null, lines.map(l => h("div", null, l)));
 
@@ -3037,7 +3089,7 @@
   function loadFill() {
     const load = ([a, b]) => { const p = rdPrev(RD.fill);
       return Promise.all([rdGet("fill", a, b), p ? rdGet("fill", p[0], p[1]).catch(() => null) : null, pxPrefs().catch(() => null)])
-        .then(([D, P]) => ({ lessons: D.lessons.map(x => ({ ...x, T: x.t })), skipped: D.skipped, prev: P && P.lessons.map(x => ({ ...x, T: x.t })) })); };
+        .then(([D, P]) => ({ lessons: D.lessons.map(x => ({ ...x, c: plainCls(x.c), T: x.t })), skipped: D.skipped, prev: P && P.lessons.map(x => ({ ...x, c: plainCls(x.c), T: x.t })) })); };
     rdScreen("fill", "קורא את דוחות השיעור…", load, (D, redraw, reload) => {
       const S = RD.fill;
       const rows = D.lessons.filter(x => rdMatch(S, x));
@@ -3048,29 +3100,31 @@
       const was = D.prev && D.prev.filter(x => rdMatch(S, x)), wd = was && ok(was);
       const table = rdGroup(rows, x => x[S.by] || "ללא שיוך").map(([name, l]) => ({ name, l, all: l.length, done: ok(l), miss: l.length - ok(l), p: rdPct(ok(l), l.length) }))
         .sort((x, y) => rdHe(x.name, y.name));
-      const days = rdGroup(rows, x => x.d).sort((x, y) => x[0].localeCompare(y[0]));
+      const long = new Set(rows.map(x => x.d)).size > 31;
+      const wk = iso => { const d = parseISO(iso); d.setDate(d.getDate() - d.getDay()); return pxIso(d); };
+      const days = rdGroup(rows, x => long ? wk(x.d) : x.d).sort((x, y) => x[0].localeCompare(y[0]));
       return [
         rdBar("fill", RD_PERIODS, [["T", "כל המורים"], ["c", "כל הכיתות"], ["m", "כל המקצועות"]], D.lessons, redraw, reload,
-          () => rows.map(x => ({ "תאריך": x.d, "שעה": x.h, "מורה": x.t, "כיתה": x.c, "מקצוע": x.m, "דוח הוגש": x.ok ? "כן" : "לא" }))),
+          () => rows.map(x => ({ "תאריך": x.d, "שעה": x.h, "מורה": x.t, "כיתה": x.c, "מקצוע": x.m, "דוח מולא": x.ok ? "כן" : "לא" }))),
         h("div.rd-kpis", null,
-          rdKpi(rows.length ? p + "%" : "–", "אחוז הגשה", rows.length ? rdWas(was, was && was.length ? rdPct(wd, was.length) + "%" : "–") : "אין שיעורים", rows.length ? rdTone(p) : ""),
+          rdKpi(rows.length ? p + "%" : "–", "אחוז מילוי", rows.length ? rdWas(was, was && was.length ? rdPct(wd, was.length) + "%" : "–") : "אין שיעורים", rows.length ? rdTone(p) : ""),
           rdKpi(rows.length, "שיעורים במערכת", rdWas(was, was?.length)),
-          rdKpi(done, "דוחות שהוגשו", rdWas(was, wd)),
-          rdKpi(miss, "דוחות חסרים", [`אצל ${teachers.filter(([, l]) => ok(l) < l.length).length} מתוך ${teachers.length} מורים`, rdWas(was, was && was.length - wd)].filter(Boolean).join(" · "), miss ? "bad" : "")),
+          rdKpi(done, "דוחות שמולאו", rdWas(was, wd)),
+          rdKpi(miss, "דוחות שלא מולאו", [`אצל ${teachers.filter(([, l]) => ok(l) < l.length).length} מתוך ${teachers.length} מורים`, rdWas(was, was && was.length - wd)].filter(Boolean).join(" · "), miss ? "bad" : "")),
         h("div.rd-grid", null,
-          rdCard("אחוז הגשה לפי יום", null, rdColumns([{ name: "אחוז הגשה", cls: "s1" }], days.map(([d, l]) => ({ label: dm(d), tip: `${rdLong(d)}: ${rdPct(ok(l), l.length)}% (${ok(l)} מתוך ${l.length})`, values: [rdPct(ok(l), l.length)] })), { max: 100, unit: "%" })),
-          rdCard("דוחות חסרים לפי כיתה", "לחיצה מסננת", rdBars(rdGroup(rows.filter(x => !x.ok), x => x.c || "ללא כיתה").map(([label, l]) => ({ label, value: l.length })).sort((x, y) => rdHe(x.label, y.label)),
-            { cur: RD_SHARED.c, onPick: v => { RD_SHARED.c = v === "ללא כיתה" ? "" : v; redraw(); } }))),
+          rdNav(rdCard("אחוז מילוי לאורך זמן", long ? "לפי שבוע" : "לפי יום", rdColumns([{ name: "אחוז מילוי", cls: "s1" }], days.map(([d, l]) => ({ label: dm(d), tip: `${long ? "שבוע " : ""}${rdLong(d)}: ${rdPct(ok(l), l.length)}% (${ok(l)} מתוך ${l.length})`, values: [rdPct(ok(l), l.length)] })), { max: 100, unit: "%" })), `${days.length} ${long ? "שבועות" : "ימים"}`),
+          rdNav(rdCard("דוחות שלא מולאו לפי כיתה", "לחיצה מסננת", rdBars(rdGroup(rows.filter(x => !x.ok), x => x.c || "ללא כיתה").map(([label, l]) => ({ label, value: l.length })).sort((x, y) => rdHe(x.label, y.label)),
+            { id: "fill-cls", name: "כיתה", num: "לא מולאו", start: [0, 1], cur: RD_SHARED.c, onPick: v => { RD_SHARED.c = v === "ללא כיתה" ? "" : v; redraw(); } })), `${miss} דוחות`)),
         rdCard("פירוט", rdChips(Object.entries(byKey), S.by, k => { S.by = k; S.sort = null; redraw(); }),
           rdTable(S, [
             { t: byKey[S.by], get: r => r.name },
-            { t: "אחוז הגשה", num: true, get: r => r.p, show: r => h("span.rd-meter", null, h("span.rd-track", null, h("i." + rdTone(r.p), { style: `width:${r.p}%` })), h("b", null, r.p + "%")) },
-            { t: "חסרים", num: true, get: r => r.miss },
-            { t: "הוגשו", num: true, get: r => r.done },
+            { t: "אחוז מילוי", num: true, get: r => r.p, show: r => h("span.rd-meter", null, h("span.rd-track", null, h("i." + rdTone(r.p), { style: `width:${r.p}%` })), h("b", null, r.p + "%")) },
+            { t: "לא מולאו", num: true, get: r => r.miss },
+            { t: "מולאו", num: true, get: r => r.done },
             { t: "סה״כ שיעורים", num: true, get: r => r.all },
-          ].filter(c => uiOn("fill.col|" + c.t)), table, r => r.miss ? h("div", null, h("b", null, "הדוחות החסרים:"), rdList(r.l.filter(x => !x.ok).sort((x, y) => y.d.localeCompare(x.d) || x.h - y.h)
-            .map(x => `${rdLong(x.d)} · שעה ${x.h} · ${[x.t, x.c, x.m].filter(v => v && v !== r.name).join(" · ")}`))) : h("div.muted", null, "כל הדוחות הוגשו"), redraw),
-          D.skipped.length ? h("p.rd-foot", null, `${D.skipped.length} ימים לא נספרו (אין לימודים, או שאף מורה לא הגיש): ${D.skipped.slice(-8).map(rdShort).join(", ")}${D.skipped.length > 8 ? "…" : ""}`) : null),
+          ].filter(c => uiOn("fill.col|" + c.t)), table, r => r.miss ? h("div", null, h("b", null, "הדוחות שלא מולאו:"), rdList(r.l.filter(x => !x.ok).sort((x, y) => y.d.localeCompare(x.d) || x.h - y.h)
+            .map(x => `${rdLong(x.d)} · שעה ${x.h} · ${[x.t, x.c, x.m].filter(v => v && v !== r.name).join(" · ")}`))) : h("div.muted", null, "כל הדוחות מולאו"), redraw),
+          D.skipped.length ? h("p.rd-foot", null, `${D.skipped.length} ימים לא נספרו (אין לימודים, או שאף מורה לא מילא): ${D.skipped.slice(-8).map(rdShort).join(", ")}${D.skipped.length > 8 ? "…" : ""}`) : null),
       ];
     });
   }
@@ -3094,7 +3148,7 @@
         rdCard("חיסורים ואיחורים לפי שבוע", null, rdColumns([{ name: "חיסורים", cls: "s1" }, { name: "איחורים", cls: "s2" }],
           weeks.map(([d, l]) => ({ label: dm(d), tip: `שבוע ${rdShort(d)}: ${l.filter(e => e.t === "חיסור").length} חיסורים, ${l.filter(e => e.t === "איחור").length} איחורים`, values: [l.filter(e => e.t === "חיסור").length, l.filter(e => e.t === "איחור").length] })))),
         h("div.rd-grid", null,
-          rdCard("לפי מקצוע", "כל האירועים", rdBars(rdGroup(list, e => e.m || "ללא מקצוע").map(([label, l]) => ({ label, value: l.length })).sort((x, y) => y.value - x.value))),
+          rdCard("לפי מקצוע", "כל האירועים", rdBars(rdGroup(list, e => e.m || "ללא מקצוע").map(([label, l]) => ({ label, value: l.length })), { id: "stu-subj", name: "מקצוע", num: "אירועים", start: [1, -1] })),
           rdCard("לפי שעה ביום", "כל האירועים", rdColumns([{ name: "אירועים", cls: "s1" }], rdGroup(list, e => e.h).sort((x, y) => x[0] - y[0]).map(([hr, l]) => ({ label: String(hr), tip: `שעה ${hr}: ${l.length} אירועים`, values: [l.length] }))))),
         rdCard("כל האירועים", `${list.length}`, rdList(list.slice().sort((x, y) => y.d.localeCompare(x.d) || y.h - x.h).map(e => rdEventLine(e))))));
     document.addEventListener("keydown", key);
@@ -3106,7 +3160,7 @@
   function loadAtt() {
     // one read covers the whole year; a longer-ago custom range reads its own
     const load = ([a, b]) => rdGet("events", a < rdYearStart() ? a : rdYearStart(), pxIso(new Date())).then(D => {
-      const all = D.events.map(e => ({ ...e, T: e.u, J: e.j ? "מוצדק" : "לא מוצדק" })), p = rdPrev(RD.att);
+      const all = D.events.map(e => ({ ...e, c: plainCls(e.c), T: e.u, J: e.j ? "מוצדק" : "לא מוצדק" })), p = rdPrev(RD.att);
       return { all, events: all.filter(e => e.d >= a && e.d <= b), prev: p && all.filter(e => e.d >= p[0] && e.d <= p[1]) };
     });
     rdScreen("att", "קורא את אירועי השיעור…", load, (D, redraw, reload) => {
@@ -3132,9 +3186,9 @@
         h("div.rd-grid", null,
           rdCard("חיסורים ואיחורים לאורך זמן", long ? "לפי שבוע" : "לפי יום", rdColumns([{ name: "חיסורים", cls: "s1" }, { name: "איחורים", cls: "s2" }],
             time.map(([d, l]) => ({ label: dm(d), tip: `${long ? "שבוע " : ""}${rdLong(d)}: ${n(l, "חיסור")} חיסורים, ${n(l, "איחור")} איחורים`, values: [n(l, "חיסור"), n(l, "איחור")] })))),
-          rdCard("אירועים לפי כיתה", "לחיצה מסננת", rdBars(rdGroup(rows, e => e.c).map(([label, l]) => ({ label, value: l.length })).sort((x, y) => rdHe(x.label, y.label)), { cur: RD_SHARED.c, onPick: v => { RD_SHARED.c = v; redraw(); } })),
+          rdCard("אירועים לפי כיתה", "לחיצה מסננת", rdBars(rdGroup(rows, e => e.c).map(([label, l]) => ({ label, value: l.length })).sort((x, y) => rdHe(x.label, y.label)), { id: "att-cls", name: "כיתה", num: "אירועים", start: [0, 1], cur: RD_SHARED.c, onPick: v => { RD_SHARED.c = v; redraw(); } })),
           rdCard("לפי שעה ביום", "כל האירועים בסינון", rdColumns([{ name: "אירועים", cls: "s1" }], rdGroup(rows, e => e.h).sort((x, y) => x[0] - y[0]).map(([hr, l]) => ({ label: String(hr), tip: `שעה ${hr}: ${l.length} אירועים`, values: [l.length] })))),
-          rdCard("לפי סוג אירוע", "לחיצה מסננת", rdBars(rdGroup(rows, e => e.t).map(([label, l]) => ({ label, value: l.length })).sort((x, y) => y.value - x.value), { cur: S.f.t, onPick: v => { S.f.t = v; redraw(); } }))),
+          rdCard("לפי סוג אירוע", "לחיצה מסננת", rdBars(rdGroup(rows, e => e.t).map(([label, l]) => ({ label, value: l.length })), { id: "att-type", name: "סוג", num: "אירועים", start: [1, -1], cur: S.f.t, onPick: v => { S.f.t = v; redraw(); } }))),
         rdCard("פירוט", rdChips(Object.entries(byKey), S.by, k => { S.by = k; S.sort = null; redraw(); }),
           rdTable(S, [{ t: byKey[S.by], get: r => r.name }, ...(S.by === "s" ? [{ t: "כיתה", get: r => r.cls }] : []),
             num("חיסורים", "a"), num("איחורים", "i"), num("הפרעות", "d"), num("אחר", "o"), num("חיזוקים", "g")].filter(c => uiOn("att.col|" + c.t)), table,
@@ -3144,62 +3198,132 @@
     });
   }
 
-  // ── what was taught ──
+  // ── what was taught: a timetable ──
+  const TT_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#6b4fc4", "#d9559b", "#b87700", "#0e8fa8", "#e34948", "#5b8c00", "#8a5a2b"];
+  const TT_SEEN = [];      // each subject takes the next colour, so neighbours differ (ten colours, then they repeat)
+  const ttColor = m => { if (!TT_SEEN.includes(m)) TT_SEEN.push(m); return TT_COLORS[TT_SEEN.indexOf(m) % TT_COLORS.length]; };
+  const ttWeek = iso => { const d = parseISO(iso); d.setDate(d.getDate() - d.getDay()); return pxIso(d); };
+  const ttOff = x => x.held && x.held !== "כן";
+  /** Everything about one lesson, in a sheet over the screen. */
+  function ttOpen(x) {
+    const back = document.activeElement;
+    const close = () => { modal.remove(); document.removeEventListener("keydown", key); back && back.focus && back.focus(); };
+    const key = e => { if (e.key === "Escape") close(); };
+    const shut = h("button.btn.ghost.small", { type: "button", on: { click: close } }, "סגירה");
+    const row = (t, v) => (v ? [h("dt", null, t), h("dd", null, v)] : []);
+    const modal = h("div.rd-modal", { on: { click: e => { if (e.target === modal) close(); } } },
+      h("div.rd-sheet.rd-help.tt-sheet", { role: "dialog", "aria-modal": "true", "aria-label": x.m, style: `--c:${ttColor(x.m)}` },
+        h("header", null, h("div", null, h("h2", null, x.m || "ללא מקצוע"), h("small", null, `${rdLong(x.d)} · שעה ${x.h}`)), shut),
+        h("dl", null, row("כיתה", x.c), row("מורה", x.t), x.miss ? row("דוח שיעור", "לא מולא") : [row("נושא", x.topic || "לא נכתב"), row("שיעורי בית", x.hw), row("התקיים", x.held)])));
+    document.addEventListener("keydown", key);
+    document.body.append(modal);
+    shut.focus();
+  }
+  /** One lesson in a cell. hide: what the row or column already says. */
+  const ttCard = (x, hide) => h("button.tt-les" + (x.miss ? ".miss" : "") + (ttOff(x) ? ".off" : ""), { type: "button", style: `--c:${ttColor(x.m)}`, on: { click: () => ttOpen(x) } },
+    h("b", null, x.m || "ללא מקצוע"),
+    h("span", null, x.miss ? "לא דווח" : ttOff(x) ? "לא התקיים" : x.topic || "לא נכתב נושא"),
+    h("small", null, [hide === "c" ? null : x.c, hide === "t" ? null : x.t].filter(Boolean).join(" · ")));
+  /** rows × cols, and each cell holds the lessons of both. */
+  function ttGrid(corner, cols, rows, cell, hide) {
+    return h("div.tt-wrap", null, h("div.tt", { style: `--n:${cols.length}` }, h("div.tt-h.tt-corner", null, corner), cols.map(c => h("div.tt-h", null, c.label)),
+      rows.flatMap(r => [h("div.tt-r", null, r.label), ...cols.map(c => h("div.tt-c", null, cell(r.k, c.k).map(x => ttCard(x, hide))))])));
+  }
+  /** A phone: the hours of one day, one under the other. */
+  const ttLine = (hours, at, hide) => h("div.tt-line", null, hours.map(hr => h("div.tt-slot", null, h("div.tt-hr", null, h("small", null, "שעה"), h("b", null, hr)),
+    h("div.tt-stack", null, at(hr).length ? at(hr).map(x => ttCard(x, hide)) : h("span.muted", null, "—")))));
+  const ttPick = (items, cur, pick, label) => h("div.tt-pick", { role: "group", "aria-label": label }, items.map(([k, t]) =>
+    h("button", { type: "button", class: k === cur ? "on" : "", "aria-pressed": String(k === cur), on: { click: () => pick(k) } }, t)));
+  /** Arrows over the days (or weeks) that have lessons in the chosen period. */
+  function ttSteps(list, cur, text, pick) {
+    const i = list.indexOf(cur);
+    const arrow = (d, t, label) => h("button.tt-arrow", { type: "button", "aria-label": label, disabled: !list[i + d], on: { click: () => pick(list[i + d]) } }, t);
+    return h("div.tt-steps", null, arrow(-1, "→", "אחורה"), h("b", null, text), arrow(1, "←", "קדימה"));
+  }
+
   function loadTaught() {
-    const load = ([a, b]) => (parseISO(b) - parseISO(a)) / 864e5 > 45 ? Promise.reject(new Error("אפשר להציג עד 45 ימים בכל פעם")) : rdGet("taught", a, b);
-    rdScreen("taught", "קורא את נושאי השיעורים… טווח ארוך לוקח כמה שניות", ([a, b]) => load([a, b]).then(D => ({ lessons: D.lessons.map(x => ({ ...x, T: x.t })) })), (D, redraw, reload) => {
+    const load = ([a, b]) => (parseISO(b) - parseISO(a)) / 864e5 > 45 ? Promise.reject(new Error("אפשר להציג עד 45 ימים בכל פעם"))
+      : Promise.all([rdGet("taught", a, b), rdGet("fill", a, b).catch(() => null)]).then(([D, F]) => {
+        const tidy = x => ({ ...x, c: plainCls(x.c), h: +x.h, T: x.t });
+        const lessons = D.lessons.map(tidy), have = new Set(lessons.map(x => `${x.d}|${x.h}|${x.c}|${x.t}`));
+        const missing = F ? F.lessons.filter(x => !x.ok).map(tidy).filter(x => !have.has(`${x.d}|${x.h}|${x.c}|${x.t}`)).map(x => ({ ...x, miss: true })) : [];
+        [...new Set([...lessons, ...missing].map(x => x.m))].sort(rdHe).forEach(ttColor);
+        return { lessons, missing };
+      });
+    rdScreen("taught", "קורא את נושאי השיעורים… טווח ארוך לוקח כמה שניות", load, (D, redraw, reload) => {
       const p = rdPrev(RD.taught);
-      if (p && !D.asked) { D.asked = true; rdGet("taught", p[0], p[1]).then(P => { D.prev = P.lessons.map(x => ({ ...x, T: x.t })); if (box.isConnected && D.shown()) redraw(true); }).catch(() => {}); }
       const seq = RD.taught.seq; D.shown = () => seq === RD.taught.seq;
       const box = $(RD_HOME.taught);
-      const S = RD.taught;
+      if (p && !D.asked) { D.asked = true; rdGet("taught", p[0], p[1]).then(P => { D.prev = P.lessons.map(x => ({ ...x, c: plainCls(x.c), T: x.t })); if (box.isConnected && D.shown()) redraw(true); }).catch(() => {}); }
+      const S = RD.taught, by = S.by === "c" || S.by === "t" ? S.by : "d";
       const rows = D.lessons.filter(x => rdMatch(S, x));
-      const byKey = { d: "תאריך", c: "כיתה", t: "מורה", m: "מקצוע" };
-      const groups = rdGroup(rows, x => x[S.by] || "ללא שיוך").sort((x, y) => S.by === "d" ? y[0].localeCompare(x[0]) : rdHe(x[0], y[0]));
+      const all = S.q.trim() ? rows : [...rows, ...D.missing.filter(x => rdMatch(S, x))];
       const was = D.prev && D.prev.filter(x => rdMatch(S, x));
-      const count = (l) => [l.length, new Set(l.map(x => x.t)).size, new Set(l.map(x => x.c)).size, l.filter(x => x.hw).length, l.filter(x => x.held && x.held !== "כן").length];
+      const count = l => [l.length, new Set(l.map(x => x.t)).size, new Set(l.map(x => x.c)).size, l.filter(x => x.hw).length, l.filter(ttOff).length];
       const now = count(rows), old = was && count(was);
-      const open = groups.length <= 3 || rdFiltered(S);
-      const lesson = x => h("article.rd-lesson", null,
-        h("div.rd-when", null, h("b", null, `שעה ${x.h}`), S.by === "d" ? null : h("small", null, `${rdShort(x.d)} · ${dm(x.d)}`)),
-        h("div", null,
-          h("div.rd-tags", null, [["m", x.m], ["c", x.c], ["t", x.t]].filter(([k, v]) => v && k !== S.by).map(([, v]) => h("span", null, v)), x.held && x.held !== "כן" ? h("span.bad", null, "לא התקיים") : null),
-          h("p", null, x.topic || h("span.muted", null, "לא נכתב נושא")),
-          x.hw ? h("p.rd-hw", null, "שיעורי בית: " + x.hw) : null));
-      return [
+      const top = [
         rdBar("taught", [["today", "היום"], ["week", "השבוע"], ["month", "30 יום"], ["custom", "טווח"]], [["c", "כל הכיתות"], ["m", "כל המקצועות"], ["T", "כל המורים"]], D.lessons, redraw, reload,
           () => rows.map(x => ({ "תאריך": x.d, "שעה": x.h, "מורה": x.t, "כיתה": x.c, "מקצוע": x.m, "נושא": x.topic, "שיעורי בית": x.hw, "התקיים": x.held }))),
-        h("div.rd-kpis", null, ["שיעורים שדווחו", "מורים", "כיתות", "עם שיעורי בית", "לא התקיימו"].map((t, i) => rdKpi(now[i], t, rdWas(old, old && old[i])))),
-        h("div.rd-line", null, h("span.muted", null, "סידור לפי:"), rdChips(Object.entries(byKey), S.by, k => { S.by = k; redraw(); })),
-        ...(groups.length ? groups.map(([k, l]) => {
-          const body = h("div"), fill = () => { if (!body.childElementCount) body.append(...l.slice().sort((x, y) => y.d.localeCompare(x.d) || x.h - y.h).map(lesson)); };
-          const el = h("details.rd-card", { open, on: { toggle: () => { if (el.open) fill(); } } }, h("summary", null, h("h3", null, S.by === "d" ? rdLong(k) : k), h("small", null, `${l.length} שיעורים`)), body);
-          if (open) fill();
-          return el;
-        }) : [h("div.empty-state", null, "לא דווחו שיעורים בתקופה ובסינון שנבחרו")]),
+        h("div.rd-kpis.tt-mini", null, ["שיעורים שדווחו", "מורים", "כיתות", "עם שיעורי בית", "לא התקיימו"].map((t, i) => rdKpi(now[i], t, rdWas(old, old && old[i])))),
       ];
+      if (!all.length) return [...top, h("div.empty-state", null, "לא דווחו שיעורים בתקופה ובסינון שנבחרו")];
+      const hours = [...new Set(all.map(x => x.h))].sort((a, b) => a - b);
+      if (S.q.trim()) {      // a search: a plain list of what was found
+        return [...top, ...rdGroup(rows, x => x.d).sort((x, y) => y[0].localeCompare(x[0])).map(([d, l]) =>
+          h("section.rd-card", null, h("header", null, h("h3", null, rdLong(d)), h("small", null, `${l.length} שיעורים`)), h("div.tt-found", null, l.slice().sort((x, y) => x.h - y.h).map(x => h("div", null, h("small", null, `שעה ${x.h}`), ttCard(x))))))];
+      }
+      const views = ttPick([["d", "יום"], ["c", "כיתה"], ["t", "מורה"]], by, k => { S.by = k; redraw(); }, "תצוגה");
+      const name = v => v || "ללא שיוך";
+      if (by === "d") {
+        const days = [...new Set(all.map(x => x.d))].sort();
+        const day = days.includes(S.day) ? S.day : days[days.length - 1];
+        const mine = all.filter(x => x.d === day);
+        const classes = [...new Set(mine.map(x => x.c))].sort(rdHe);
+        const cls = classes.includes(S.pickC) ? S.pickC : classes[0];
+        const at = (c, hr) => mine.filter(x => x.c === c && x.h === hr);
+        return [...top, h("div.tt-top", null, views, ttSteps(days, day, rdLong(day), d => { S.day = d; redraw(); })),
+          h("div.tt-desk", null, ttGrid("כיתה", hours.map(hr => ({ k: hr, label: `שעה ${hr}` })), classes.map(c => ({ k: c, label: c || "ללא כיתה" })), at, "c")),
+          h("div.tt-phone", null, ttPick(classes.map(c => [c, c || "ללא כיתה"]), cls, c => { S.pickC = c; redraw(); }, "כיתה"), ttLine(hours, hr => at(cls, hr), "c"))];
+      }
+      const names = [...new Set(all.map(x => x[by]))].sort(rdHe);
+      const saved = by === "c" ? S.pickC : S.pickT;
+      const who = names.includes(saved) ? saved : names[0];
+      const mine = all.filter(x => x[by] === who);
+      const weeks = [...new Set(all.map(x => ttWeek(x.d)))].sort();
+      const week = weeks.includes(S.week) ? S.week : weeks[weeks.length - 1];
+      const days = [0, 1, 2, 3, 4, 5].map(i => { const d = parseISO(week); d.setDate(d.getDate() + i); return pxIso(d); });
+      const at = (hr, d) => mine.filter(x => x.d === d && x.h === hr);
+      const filled = days.filter(d => mine.some(x => x.d === d));
+      const one = filled.includes(S.day) ? S.day : filled[filled.length - 1];
+      return [...top,
+        h("div.tt-top", null, views, ttSteps(weeks, week, `שבוע ${rdShort(days[0])} – ${rdShort(days[5])}`, w => { S.week = w; redraw(); })),
+        ttPick(names.map(n => [n, name(n)]), who, n => { S[by === "c" ? "pickC" : "pickT"] = n; redraw(); }, by === "c" ? "כיתה" : "מורה"),
+        h("div.tt-desk", null, ttGrid("שעה", days.map(d => ({ k: d, label: `${dayName(d)} · ${rdShort(d)}` })), hours.map(hr => ({ k: hr, label: String(hr) })), at, by)),
+        h("div.tt-phone", null, one ? [ttPick(filled.map(d => [d, dayName(d)]), one, d => { S.day = d; redraw(); }, "יום"), ttLine(hours, hr => at(hr, one), by)] : h("div.muted", null, "אין שיעורים בשבוע הזה"))];
     });
   }
   // ── what the principal chose to see (saved on the bot, with the other settings) ──
   const pxUi = () => (PX.prefs && PX.prefs.ui) || { off: [], d: {} };
-  const uiOn = id => !(pxUi().off || []).includes(id);
+  const UI_OLD = { "fill|אחוז מילוי לאורך זמן": "fill|אחוז הגשה לפי יום", "fill|דוחות שלא מולאו לפי כיתה": "fill|דוחות חסרים לפי כיתה",
+    "fill.col|לא מולאו": "fill.col|חסרים", "fill.col|מולאו": "fill.col|הוגשו" };
+  const uiOn = id => !(pxUi().off || []).some(x => x === id || x === UI_OLD[id]);
   const PX_TABS = [["dash", "סקירה"], ["sum", "תלמידים"], ["fill", "יומנים"], ["att", "נוכחות"], ["taught", "שיעורים"]];
   const PX_PARTS = {     // screen -> the blocks that can be hidden, by their own titles
     today: ["מספרים", "חריגות", "מי נעדר היום"],
     dash: ["מספרים", "לפי סיבה", "ימי היעדרות לאורך זמן", "לפי יום בשבוע", "מי נעדר הכי הרבה", "מתי נשארו שיעורים בלי ממלא מקום", "כיתות שנפגעו", "מקצועות שנפגעו"],
     sum: ["לפי סוג אירוע", "לפי שבוע", "מתי זה קורה", "לפי כיתה", "לפי מקצוע", "לפי תלמיד"],
-    fill: ["מספרים", "אחוז הגשה לפי יום", "דוחות חסרים לפי כיתה", "פירוט"],
+    fill: ["מספרים", "אחוז מילוי לאורך זמן", "דוחות שלא מולאו לפי כיתה", "פירוט"],
     att: ["מספרים", "חיסורים ואיחורים לאורך זמן", "אירועים לפי כיתה", "לפי שעה ביום", "לפי סוג אירוע", "פירוט"],
     taught: ["מספרים"],
   };
-  const PX_COLS = { fill: ["חסרים", "הוגשו", "סה״כ שיעורים"], att: ["איחורים", "הפרעות", "אחר", "חיזוקים"] };
+  const PX_COLS = { fill: ["לא מולאו", "מולאו", "סה״כ שיעורים"], att: ["איחורים", "הפרעות", "אחר", "חיזוקים"] };
   const PX_SCREENS = [["today", "היום"], ...PX_TABS];
   const PER_OPTS = [["today", "היום"], ["week", "השבוע"], ["month", "30 יום"], ["year", "מתחילת השנה"]];
   const PX_DEFAULTS = [   // key, title, options, built-in value
     ["start", "המסך שנפתח בכניסה", [["today", "היום"], ...PX_TABS], "today"],
     ["per.fill", "יומנים: תקופה", PER_OPTS, "month"], ["by.fill", "יומנים: פירוט לפי", [["t", "מורה"], ["c", "כיתה"], ["m", "מקצוע"]], "t"],
     ["per.att", "נוכחות: תקופה", PER_OPTS, "month"], ["by.att", "נוכחות: פירוט לפי", [["s", "תלמיד"], ["c", "כיתה"], ["u", "מורה"], ["m", "מקצוע"]], "s"],
-    ["per.taught", "שיעורים: תקופה", PER_OPTS.slice(0, 3), "week"], ["by.taught", "שיעורים: סידור לפי", [["d", "תאריך"], ["c", "כיתה"], ["t", "מורה"], ["m", "מקצוע"]], "d"],
+    ["per.taught", "שיעורים: תקופה", PER_OPTS.slice(0, 3), "week"], ["by.taught", "שיעורים: תצוגה", [["d", "יום"], ["c", "כיתה"], ["t", "מורה"]], "d"],
   ];
   function pxApplyDefaults() {
     for (const [key, , , base] of PX_DEFAULTS) {
@@ -3226,6 +3350,7 @@
     pxApplyDefaults();
     new MutationObserver(pxHideParts).observe($("#view-dash").parentElement, { childList: true, subtree: true });
     pxHelpButtons();
+    pxNavStart();
     const start = pxUi().d.start;
     showView(start && uiOn("tab|" + start) ? start : "today");
   }
@@ -3275,10 +3400,10 @@
     ]],
     fill: ["יומנים", [
       ["שיעורים במערכת", "כמה שיעורים היו בתקופה."],
-      ["דוחות שהוגשו", "על כמה מהשיעורים המורה מילא דוח שיעור בסמארט סקול."],
-      ["דוחות חסרים", "על כמה לא מולא דוח."],
-      ["אחוז הגשה", "הדוחות שהוגשו מתוך כל השיעורים. הצבע נקבע בהגדרות."],
-      ["פירוט", "טבלה לפי מורה, כיתה או מקצוע. לחיצה על כותרת עמודה ממיינת. לחיצה על שורה מציגה את הדוחות החסרים."],
+      ["דוחות שמולאו", "על כמה מהשיעורים המורה מילא דוח שיעור בסמארט סקול."],
+      ["דוחות שלא מולאו", "על כמה לא מולא דוח."],
+      ["אחוז מילוי", "הדוחות שמולאו מתוך כל השיעורים. הצבע נקבע בהגדרות."],
+      ["פירוט", "טבלה לפי מורה, כיתה או מקצוע. לחיצה על כותרת עמודה ממיינת. לחיצה על שורה מציגה את הדוחות שלא מולאו."],
       ["ימים שלא נספרו", "ימי חופש בלוח בית הספר, וימים שאף מורה לא מילא בהם דוח."],
     ]],
     att: ["נוכחות", [
@@ -3290,7 +3415,9 @@
     ]],
     taught: ["שיעורים", [
       ["מה יש כאן", "מה המורים כתבו בדוחות השיעור: נושא ושיעורי בית."],
-      ["סידור לפי", "מקבץ את השיעורים לפי תאריך, כיתה, מורה או מקצוע. לחיצה על כותרת פותחת וסוגרת."],
+      ["תצוגה", "יום: כל הכיתות מול שעות היום. כיתה או מורה: ימות השבוע מול השעות. החצים עוברים בין ימים או שבועות בתקופה שנבחרה."],
+      ["לחיצה על שיעור", "פותחת את הנושא המלא ואת שיעורי הבית."],
+      ["לא דווח", "שיעור שהיה במערכת ולא מולא עליו דוח."],
       ["לא התקיימו", "שיעורים שהמורה סימן שלא התקיימו."],
       ["אורך התקופה", "אפשר להציג עד 45 ימים בכל פעם."],
     ]],
@@ -3324,11 +3451,85 @@
       title.after(b);
     }
   }
+  // ── moving inside a long screen: a fixed row of buttons on a computer, a drawer of tiles on a phone ──
+  const NAV_VIEWS = ["dash", "sum", "fill", "att"];
+  const NAV_ICONS = {
+    num: '<path d="M10 4L8 20M16 4l-2 16M4.5 9h16M3.5 15h16"/>',
+    time: '<path d="M5 20v-7M10 20V6M15 20v-10M20 20V9"/>',
+    pie: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12l6 6"/>',
+    grid: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+    people: '<circle cx="9" cy="8" r="3.4"/><path d="M3 20c.7-3.6 3-5.4 6-5.4s5.3 1.8 6 5.4M16 5.5a3 3 0 0 1 0 5.5M18 15c1.7.8 2.7 2.4 3 5"/>',
+  };
+  const navIcon = t => /מספרים/.test(t) ? "num" : /זמן|שבוע|יום/.test(t) && !/סוג/.test(t) ? "time" : /סיבה|סוג/.test(t) ? "pie" : /מתי|שעה/.test(t) ? "grid" : /מי |תלמיד/.test(t) ? "people" : "list";
+  const navSvg = t => { const s = h("span.nav-ico"); s.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS[navIcon(t)]}</svg>`; return s; };
+  /** The parts of one screen that are on show now: [{t, num, el}]. */
+  function navParts(view) {
+    return [...view.querySelectorAll(".sm-stats, .rd-kpis, .sm-card, .rd-card")].filter(el => !el.classList.contains("hidden")).map(el => {
+      if (el.matches(".sm-stats, .rd-kpis")) {
+        const first = el.firstElementChild;
+        return { t: "מספרים", num: first ? `${first.querySelector("b")?.textContent || ""} ${first.querySelector("span")?.textContent || ""}` : "", el };
+      }
+      const t = (el.querySelector("h3")?.textContent || "").replace(/\s*\(.*\)\s*$/, "").trim();
+      const rows = el.querySelectorAll(".rd-bar-row, .rd-table tbody tr:not(.rd-detail)").length;
+      return { t, num: el.dataset.nav || (rows ? `${rows} שורות` : ""), el };
+    }).filter(p => p.t);
+  }
+  const navGo = (view, title) => { const p = navParts(view).find(x => x.t === title); if (p) p.el.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  let navSheet = null;
+  const navClose = () => { if (navSheet) { navSheet.remove(); navSheet = null; } };
+  function navOpen(view) {
+    navClose();
+    const shut = h("button.btn.ghost.small", { type: "button", on: { click: navClose } }, "סגירה");
+    navSheet = h("div.nav-veil", { on: { click: e => { if (e.target === navSheet) navClose(); } } },
+      h("div.nav-sheet", { role: "dialog", "aria-modal": "true", "aria-label": "תוכן המסך" },
+        h("header", null, h("h2", null, "תוכן המסך"), shut),
+        h("div.nav-tiles", null, navParts(view).map((p, i) => h("button.nav-tile.c" + (i % 6), { type: "button", on: { click: () => { navClose(); navGo(view, p.t); } } },
+          navSvg(p.t), h("b", null, p.t), p.num ? h("small", null, p.num) : null)))));
+    document.body.append(navSheet);
+    shut.focus();
+  }
+  const navFab = h("button.nav-fab.hidden", { type: "button", on: { click: () => { const v = navView(); if (v) navOpen(v); } } });
+  navFab.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS.grid}</svg><span>תוכן המסך</span>`;
+  const navView = () => NAV_VIEWS.map(v => $("#view-" + v)).find(v => v && !v.classList.contains("hidden"));
+  function navMark() {
+    const view = navView(), row = view && view.querySelector(".nav-row");
+    if (!row) return;
+    const parts = navParts(view);
+    let at = parts[0]?.t;
+    for (const p of parts) if (p.el.getBoundingClientRect().top < 190) at = p.t;
+    row.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === at));
+  }
+  function pxNav() {
+    const view = navView(), parts = view ? navParts(view) : [];
+    navFab.classList.toggle("hidden", parts.length < 3);
+    if (!view) return;
+    const sig = parts.map(p => p.t).join("|");
+    let row = view.querySelector(".nav-row");
+    if (row && row.dataset.sig === sig) return;
+    if (!row) { row = h("nav.nav-row", { "aria-label": "תוכן המסך" }); const out = view.querySelector("[id$='Out']"); if (!out) return; out.before(row); }
+    row.dataset.sig = sig;
+    row.classList.toggle("hidden", parts.length < 3);
+    row.replaceChildren(...parts.map(p => h("button", { type: "button", "data-t": p.t, on: { click: () => navGo(view, p.t) } }, navSvg(p.t), p.t)));
+    navMark();
+  }
+  function pxNavStart() {
+    document.body.append(navFab);
+    const main = $("#view-dash").parentElement;
+    let wait;
+    const later = () => { clearTimeout(wait); wait = setTimeout(pxNav, 60); };
+    new MutationObserver(later).observe(main, { childList: true, subtree: true });
+    const tabs = new MutationObserver(() => { navClose(); later(); });
+    main.querySelectorAll(":scope > .view").forEach(v => tabs.observe(v, { attributes: true, attributeFilter: ["class"] }));
+    window.addEventListener("scroll", navMark, { passive: true });
+    document.addEventListener("keydown", e => { if (e.key === "Escape") navClose(); });
+  }
 
   window.PX_LOAD = async () => { const P = await pxPrefs(); sm.pct = P.studentPct; window.PX_N = P.studentEvents; };
   let pxT;
   window.PX_SAVE_PCT = v => { clearTimeout(pxT); pxT = setTimeout(() => { if (PX.prefs) { PX.prefs.studentPct = v; api("/api/prefs", { method: "POST", body: { prefs: PX.prefs } }).catch(() => {}); } }, 600); };
   pxTabs();
+  document.querySelector('.tab[data-view="dash"]').addEventListener("click", () => { if (db.focus) { db.leave(); loadDash(); } });
   (async () => {
     if (tg) { tg.ready(); tg.expand(); }
     applyTheme(themeMode());

@@ -8,8 +8,8 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <script>try{var t=localStorage.getItem("diaryTheme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
-  <link rel="stylesheet" href="style.css?v=1796748092">
-  <link rel="stylesheet" href="../glass-theme.css?v=1796748092">
+  <link rel="stylesheet" href="style.css?v=1796758136">
+  <link rel="stylesheet" href="../glass-theme.css?v=1796758136">
 
 <style>
 /* principal mode: the portal around it gives the header; here only the two screens and their tabs */
@@ -17,6 +17,11 @@
 .tab[data-view]:not([data-view="dash"]):not([data-view="sum"]):not([data-view="today"]):not([data-view="limits"]):not([data-view="fill"]):not([data-view="att"]):not([data-view="taught"]) { display: none !important; }
 #view-week, #view-absences, #view-tt, #view-fills, #view-duty, #view-exams { display: none !important; }
 .top { padding-block: 4px !important; }
+#sumBack { display: none !important; }
+.view h1.week-title { display: inline-block; vertical-align: middle; margin: 0 0 8px; }
+.view .rd-q { display: inline-block; vertical-align: middle; margin: 0 12px 8px 0; }
+@media (min-width: 761px) { .top { background: color-mix(in srgb, var(--paper) 92%, transparent) !important; } }
+@media (max-width: 760px) { .top { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; min-height: 0 !important; margin: 0 !important; } .top::before, .top::after { display: none !important; } }
 main { padding-top: 6px !important; padding-bottom: 28px !important; }
 @media (max-width: 760px) { main { padding: 4px 10px 8px !important; } }
 </style>
@@ -116,12 +121,12 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
         </div>
       </section>
       <section id="view-dash" class="view hidden">
-        <h1 class="week-title">מבט על</h1>
+        <h1 class="week-title">סקירה</h1>
         <div id="dashBar" class="smx-bar"></div>
         <div id="dashOut"></div>
       </section>
       <section id="view-sum" class="view hidden">
-        <div class="smx-head"><button class="btn ghost" id="sumBack" type="button">חזרה ליומן</button><h1 class="week-title">תמונת מצב</h1></div>
+        <div class="smx-head"><button class="btn ghost" id="sumBack" type="button">חזרה ליומן</button><h1 class="week-title">תלמידים</h1></div>
         <div id="sumBar" class="smx-bar"></div>
         <div id="sumOut"></div>
       </section>
@@ -146,9 +151,9 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
   <aside id="sheet" class="sheet hidden" aria-modal="true" role="dialog"></aside>
   <div id="toast" class="toast hidden" role="status"></div>
 
-  <script src="duty_ui.js?v=1796748092"></script>
+  <script src="duty_ui.js?v=1796758136"></script>
   <script src="../config.js"></script>
-  <script src="app.js?v=1796748092"></script>
-  <script src="../glass-fx.js?v=1796748092" defer></script>
+  <script src="app.js?v=1796758136"></script>
+  <script src="../glass-fx.js?v=1796758136" defer></script>
 </body>
 </html>

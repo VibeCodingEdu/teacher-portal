@@ -427,3 +427,9 @@ h2.sec.bad { color: var(--bad); }
 .adm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .adm-head h3 { margin: 0; }
 .adm-body { overflow-y: auto; min-height: 0; }
+
+/* ניהולית: the dashboard fills the screen to its bottom edge, and only it scrolls */
+body:has(.dy-frame.px) { overflow: hidden; }
+main.wide:has(.dy-frame.px) { padding-bottom: 0 !important; max-width: none; }
+main.wide .dy-frame.px { height: calc(100dvh - 74px); min-height: 0; }
+@media (max-width: 760px) { main.wide:has(.dy-frame.px) { padding-inline: 0 !important; } main.wide .dy-frame.px { height: calc(100dvh - 62px - env(safe-area-inset-bottom)); } }

@@ -306,6 +306,34 @@
     return btn;
   }
 
+  /** "from – to": picking a date changes nothing until "הצגה" is pressed. */
+  function dateRange({ from, to, onApply, cls = "fills-dates", labels = ["מתאריך", "עד"] }) {
+    let a = from, b = to;
+    const go = h("button.btn.primary.dr-go", { type: "button", on: { click: () => (a <= b ? onApply(a, b) : onApply(b, a)) } }, "הצגה");
+    return h("div." + cls, null,
+      datePicker({ value: a, allowSat: true, label: labels[0], onPick: d => { a = d; go.classList.add("wait"); } }),
+      datePicker({ value: b, allowSat: true, label: labels[1], onPick: d => { b = d; go.classList.add("wait"); } }), go);
+  }
+  /** A list with its own visible sort buttons. keys: [[title, get(item)]]; start: [index, direction] or null (as given). */
+  const SORTS = {};
+  const sortCmp = (a, b) => (typeof a === "number" ? a - b : String(a).localeCompare(String(b), "he", { numeric: true }));
+  function sortable(id, items, keys, render, start = null) {
+    const box = h("div");
+    const paint = () => {
+      const s = SORTS[id] || start;
+      const list = s ? items.slice().sort((x, y) => sortCmp(keys[s[0]][1](x), keys[s[0]][1](y)) * s[1]) : items;
+      box.replaceChildren(h("div.sort-ctl", null, h("span", null, "מיון:"), keys.map(([t, get], i) => {
+        const on = s && s[0] === i;
+        return h("button", { type: "button", class: on ? "on" : "", "aria-pressed": String(!!on), on: { click: () => {
+          SORTS[id] = [i, on ? -s[1] : typeof get(items[0]) === "number" ? -1 : 1]; paint(); } } }, t, h("i", { "aria-hidden": "true" }, on ? (s[1] > 0 ? " ▲" : " ▼") : " ↕"));
+      })), render(list));
+    };
+    if (items.length > 1) paint(); else box.append(render(items));
+    return box;
+  }
+  /** "א' 1 (מילוי מקום)", "ה' 1 (שיעור ידני)": the same class. */
+  const plainCls = c => String(c || "").replace(/\s*\([^()]*\)/g, "").trim();
+
   // ── login ────────────────────────────────────────────────────────────
   function showLogin() {
     $("#app").classList.add("hidden");
@@ -326,7 +354,7 @@
   document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showView(b.dataset.view)));
 
   // ── summary (ריכוז): events per student, class, subject; from report 161, read only ──
-  const sm = { form: null, picked: new Set(), div: "", from: "", to: "", custom: false, data: null, notes: null,
+  const sm = { form: null, picked: new Set(), sort: null, div: "", from: "", to: "", custom: false, data: null, notes: null,
     off: new Set(), f: { c: "", m: "", u: "" }, onlyUnj: false, onlyFlag: false, pct: 10, open: null };
   try { const p = Number(localStorage.getItem("sumPct")); if (p >= 1 && p <= 100) sm.pct = p; } catch (e) { /* no storage */ }
   // Liquid Glass palette: blues and violets for the ordinary, orange/rose only for what needs attention
@@ -347,13 +375,14 @@
 
   function showView(v) {
     document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.dataset.view === v));
-    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
+    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty", "exams"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
     if (v === "fills") loadFills();
     if (v === "absences") loadAbsences();
     if (v === "tt") loadTT();
     if (v === "sum") loadSummary();
     if (v === "dash") loadDash();
     if (v === "duty") loadDuty();
+    if (v === "exams") loadExams();
   }
 
   /** "מי תורן חצר": the whole table, by day, by hour or by week. */
@@ -362,6 +391,141 @@
     out.replaceChildren(loading("טוען את לוח התורנות…"));
     try { const r = await api("/api/duty"); $("#view-duty h1").textContent = r.mine ? "התורנויות שלי בחצר" : "מי תורן חצר"; if (r.mine) DutyUI.mine(out, r); else DutyUI.view(out, r, { admin: () => api("/api/admin"), save: (op, p) => api("/api/admin", { method: "POST", body: { op, ...p } }) }); }
     catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
+  }
+
+  // ── מבחנים: tests and grades, written to סמארט סקול (see exams.py in the bot) ─────
+  //    A test is created without showing it to parents and students; every save is read back.
+  const ex = { opt: null, group: localStorage.getItem("exGroup") || "", lists: {} };
+  const exApi = (what, p = {}) => what === "options" || what === "list" || what === "get"
+    ? api(`/api/exams?${new URLSearchParams({ what, ...p })}`)
+    : api("/api/exams", { method: "POST", body: { what, ...p } });
+  function exDate(s) {
+    if (!s) return "";
+    const x = hebParts(parseISO(s));
+    return x ? `${dayName(s)} ${x.day} ${x.month} · ${dm(s)}` : `${dayName(s)} ${dm(s)}`;
+  }
+
+  async function loadExams() {
+    const bar = $("#examsBar"), out = $("#examsOut");
+    if (!ex.opt) {
+      out.replaceChildren(loading("טוען את הקבוצות שלך…"));
+      try { ex.opt = await exApi("options"); }
+      catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); return; }
+    }
+    const groups = ex.opt.groups || [];
+    if (!groups.length) { bar.replaceChildren(); out.replaceChildren(h("div.empty-state", null, "לא נמצאו קבוצות לימוד שלך בסמארט סקול.")); return; }
+    if (!groups.some(g => g.id === ex.group)) ex.group = groups[0].id;
+    const sel = h("select.ex-group", { "aria-label": "קבוצה", on: { change: () => { ex.group = sel.value; localStorage.setItem("exGroup", ex.group); loadExams(); } } },
+      groups.map(g => h("option", { value: g.id, selected: g.id === ex.group }, g.name)));
+    bar.replaceChildren(sel, h("button.btn.primary", { type: "button", on: { click: () => openNewExam() } }, icon("plus"), " מבחן חדש"));
+    const cached = ex.lists[ex.group];
+    out.replaceChildren(cached ? examList(cached) : loading("טוען את המבחנים…"));
+    try { ex.lists[ex.group] = (await exApi("list", { group: ex.group })).tests || []; }
+    catch (err) { if (!cached) out.replaceChildren(h("div.empty-state", null, err.message)); return; }
+    out.replaceChildren(examList(ex.lists[ex.group]));
+  }
+
+  function examList(list) {
+    if (!list.length) return h("div.empty-state", null, "עוד אין מבחנים בקבוצה הזאת. ", h("button.btn.link", { type: "button", on: { click: () => openNewExam() } }, "מבחן חדש"));
+    return h("div.ex-list", null, list.map(t => h("button.ex-card", { type: "button", on: { click: () => openExam(t.id, ex.group) } },
+      h("div.ex-t", null, t.title || "מבחן"),
+      h("div.ex-m", null, exDate(t.date)),
+      t.topic && t.topic !== t.title ? h("div.ex-topic", null, t.topic) : null)));
+  }
+
+  function openNewExam() {
+    const o = ex.opt || { groups: [], types: [], weight: "1" };
+    let day = todayISO();
+    const title = h("input", { type: "text", maxlength: 80, placeholder: "למשל: מבחן בשברים" });
+    const group = h("select", null, o.groups.map(g => h("option", { value: g.id, selected: g.id === ex.group }, g.name)));
+    const type = h("select", null, o.types.map(t => h("option", { value: t.id, selected: t.id === "5" }, t.name)));
+    const topic = h("input", { type: "text", maxlength: 80, placeholder: "לא חובה" });
+    const err = h("p.error");
+    const go = h("button.btn.primary", { type: "button", on: { click: async () => {
+      err.textContent = "";
+      if (!title.value.trim()) { err.textContent = "חובה לכתוב שם למבחן"; title.focus(); return; }
+      go.disabled = true; go.textContent = "שומר בסמארט סקול…";
+      try {
+        const r = await exApi("create", { draft: { title: title.value.trim(), group: group.value, date: day, type: type.value, topic: topic.value.trim() } });
+        ex.group = group.value; localStorage.setItem("exGroup", ex.group); delete ex.lists[ex.group];
+        toast("✓ המבחן נשמר בסמארט סקול. אפשר להזין ציונים");
+        sheetGuard = null;
+        openExam(r.id, group.value, r.test);
+        loadExams();
+      } catch (e) { err.textContent = e.message; go.disabled = false; go.textContent = "שמירה והזנת ציונים"; }
+    } } }, "שמירה והזנת ציונים");
+    openSheet("מבחן חדש", "יישמר בסמארט סקול, בלי חשיפה להורים ולתלמידים", h("div", null,
+      h("div.field", null, h("label", null, "שם המבחן"), title),
+      h("div.field", null, h("label", null, "קבוצה"), group),
+      h("div.field", null, h("div.label", null, "תאריך"), datePicker({ value: day, onPick: v => { day = v; } })),
+      h("div.field", null, h("label", null, "סוג"), type),
+      h("div.field", null, h("label", null, "נושא"), topic),
+      err), [go]);
+    sheetGuard = () => !title.value.trim() || confirm("המבחן עוד לא נשמר. לסגור?");
+    setTimeout(() => title.focus(), 250);
+  }
+
+  async function openExam(id, groupId, preload) {
+    openSheet("ציונים", "", loading("פותח את המבחן…"));
+    let T = preload;
+    if (!T) {
+      try { T = (await exApi("get", { id })).test; }
+      catch (err) { openSheet("ציונים", "", h("div.empty-state", null, err.message)); return; }
+    }
+    const rows = new Map();     // key -> {grade, comment, start}
+    const list = h("div.ex-students");
+    const info = h("span.muted");
+    const dirty = () => [...rows.values()].some(r => r.grade.value.trim() !== r.g0 || r.comment.value.trim() !== r.c0);
+    const paintInfo = () => {
+      const filled = [...rows.values()].filter(r => r.grade.value.trim() !== "").length;
+      info.textContent = `${filled} מתוך ${rows.size} עם ציון` + (dirty() ? " · יש שינויים" : "");
+    };
+    for (const s of T.students) {
+      const grade = h("input.ex-grade", { type: "text", inputmode: "numeric", pattern: "[0-9]*", maxlength: 3, autocomplete: "off", value: s.grade, "aria-label": `ציון ל${s.name}`,
+        on: { beforeinput: e => { if (e.data && /\D/.test(e.data)) e.preventDefault(); },        // digits only, also when pasting
+              input: e => { const v = e.target.value.replace(/\D/g, ""); if (v !== e.target.value) e.target.value = v; paintInfo(); },
+              focus: e => e.target.select() } });
+      const comment = h("input.ex-com", { type: "text", maxlength: 600, value: s.comment, placeholder: "הערה (לא חובה)", "aria-label": `הערה ל${s.name}`, on: { input: paintInfo } });
+      grade.addEventListener("keydown", e => {   // Enter jumps to the next student's grade
+        if (e.key !== "Enter") return; e.preventDefault();
+        const all = [...list.querySelectorAll(".ex-grade")], i = all.indexOf(grade);
+        if (all[i + 1]) all[i + 1].focus(); else saveBtn.focus();
+      });
+      rows.set(s.k, { grade, comment, g0: s.grade || "", c0: (s.comment || "").trim() });
+      list.append(h("div.ex-st", null, h("div.ex-name", null, s.name, s.cls ? h("small", null, s.cls) : null), grade, comment));
+    }
+    const saveBtn = h("button.btn.primary", { type: "button", on: { click: async () => {
+      const send = {};
+      for (const [k, r] of rows) {
+        const g = r.grade.value.trim(), c = r.comment.value.trim();
+        if (g === r.g0 && c === r.c0) continue;
+        if (g !== "" && (!/^\d{1,3}$/.test(g) || +g < T.min || +g > T.max)) { toast(`ציון ${g} לא בטווח ${T.min}–${T.max}`, true); r.grade.focus(); return; }
+        send[k] = { grade: g, comment: c };
+      }
+      if (!Object.keys(send).length) { toast("אין שינויים לשמור"); return; }
+      saveBtn.disabled = true; saveBtn.textContent = "שומר בסמארט סקול…";
+      try {
+        const res = await exApi("grades", { id, grades: send });
+        if (res.missed && res.missed.length) toast("לא נשמר אצל: " + res.missed.join(", ") + ". בדוק בסמארט סקול", true);
+        else toast("✓ הציונים נשמרו בסמארט סקול");
+        sheetGuard = null; closeSheet();
+      } catch (e) { toast(e.refused ? "לא נשמר: " + e.message : e.message, true); saveBtn.disabled = false; saveBtn.textContent = "שמירה"; }
+    } } }, "שמירה");
+    const delBtn = h("button.btn.ghost.danger", { type: "button", on: { click: async () => {
+      if (!confirm(`למחוק את "${T.title}" ואת כל הציונים שלו מסמארט סקול?\nאי אפשר לשחזר.`)) return;
+      delBtn.disabled = true; delBtn.textContent = "מוחק…";
+      try {
+        await exApi("delete", { id, group: groupId });
+        toast("✓ המבחן נמחק מסמארט סקול");
+        delete ex.lists[groupId]; sheetGuard = null; closeSheet(); loadExams();
+      } catch (e) { toast(e.message, true); delBtn.disabled = false; delBtn.textContent = "מחיקה"; }
+    } } }, icon("trash"), " מחיקה");
+    const sub = [exDate(T.date), T.typeName, T.topic && T.topic !== T.title ? T.topic : ""].filter(Boolean).join(" · ");
+    openSheet(T.title || "מבחן", sub, h("div", null,
+      h("div.students-head", null, h("h3", null, "תלמידים"), h("span.muted", null, `ציון ${T.min}–${T.max} · Enter עובר לתלמיד הבא`)),
+      T.students.length ? list : h("div.empty-state", null, "לא נמצאו תלמידים בקבוצה")), [delBtn, info, saveBtn]);
+    sheetGuard = () => !dirty() || confirm("יש ציונים שלא נשמרו. לסגור בלי לשמור?");
+    paintInfo();
   }
 
   async function loadSummary() {
@@ -405,10 +569,8 @@
       picked.length > 1 ? h("button.smx-clear", { type: "button", on: { click: () => { sm.picked.clear(); paintSumBar(); smRefresh(true); } } }, "ניקוי") : null);
     const chips = f.divisions.map(d => h("button.chip", { type: "button", class: !sm.custom && sm.div === d.id ? "on" : "", on: { click: () => {
       sm.custom = false; sm.div = d.id; sm.from = fromDmy(d.from); sm.to = fromDmy(d.to); paintSumBar(); smRefresh(); } } }, d.label));
-    chips.push(h("button.chip", { type: "button", class: sm.custom ? "on" : "", on: { click: () => { sm.custom = true; paintSumBar(); smRefresh(); } } }, "תאריכים"));
-    const dates = sm.custom ? h("div.fills-dates", null,
-      datePicker({ value: sm.from, allowSat: true, label: "מתאריך", onPick: d => { sm.from = d; if (sm.to < d) sm.to = d; paintSumBar(); smRefresh(); } }),
-      datePicker({ value: sm.to, allowSat: true, label: "עד", onPick: d => { sm.to = d; if (sm.from > d) sm.from = d; paintSumBar(); smRefresh(); } })) : null;
+    chips.push(h("button.chip", { type: "button", class: sm.custom ? "on" : "", on: { click: () => { sm.custom = true; paintSumBar(); } } }, "תאריכים"));
+    const dates = sm.custom ? dateRange({ from: sm.from, to: sm.to, onApply: (a, b) => { sm.from = a; sm.to = b; paintSumBar(); smRefresh(); } }) : null;
     const go = h("span.smx-status", { id: "sumStatus", role: "status", hidden: !sm.busy }, sm.busy);
     bar.replaceChildren(...[h("div.smx-pick", null, pick, go), picked.length ? sel : null, h("div.chips", null, chips), dates].filter(Boolean));
   }
@@ -575,28 +737,29 @@
       h("div.stat", null, h("b", null, stud.size), h("span", null, "תלמידים עם אירוע")),
       sm.notes ? h("div.stat", null, h("b", null, Object.values(sm.notes).reduce((a, n) => a + n, 0)), h("span", null, "הערות מעקב (כל השנה)")) : null);
 
-    // donut
-    const tot = ev.length, R = 52, C = 2 * Math.PI * R;
+    // donut, its legend under it
+    const tot = ev.length, R = 52, C = 2 * Math.PI * R, parts = [...by].filter(([, n]) => n), gap = parts.length > 1 ? 2.5 : 0;
     let acc = 0;
     const donut = sv("svg", { viewBox: "0 0 140 140", class: "sm-donut", role: "img", "aria-label": "התפלגות אירועים לפי סוג" },
-      sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: "var(--line)", "stroke-width": 20 }),
-      ...[...by].filter(([, n]) => n).map(([t, n]) => { const len = n / tot * C, c = sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: tColor(t), "stroke-width": 20,
-        "stroke-dasharray": `${len} ${C - len}`, "stroke-dashoffset": -acc, transform: "rotate(-90 70 70)" }); acc += len; return c; }),
-      sv("text", { x: 70, y: 76, "text-anchor": "middle", class: "sm-donut-n" }, tot));
-    const legend = h("div.sm-legend", null, [...by].map(([t, n]) => h("div", null, h("i", { style: `background:${tColor(t)}` }), h("span", null, t),
-      h("b", null, n), h("span.muted", null, tot ? `${Math.round(n / tot * 100)}%` : ""))));
-    const pie = h("section.sm-card", null, h("h3", null, "לפי סוג אירוע"), h("div.sm-pie", null, donut, legend));
+      ...parts.map(([t, n]) => { const len = n / tot * C, seen = Math.max(1.5, len - gap), c = sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: tColor(t), "stroke-width": 22,
+        "stroke-dasharray": `${seen} ${C - seen}`, "stroke-dashoffset": -acc, transform: "rotate(-90 70 70)" }, sv("title", null, `${t}: ${n}`)); acc += len; return c; }),
+      sv("text", { x: 70, y: 72, "text-anchor": "middle", class: "sm-donut-n" }, tot), sv("text", { x: 70, y: 88, "text-anchor": "middle", class: "sm-donut-l" }, "אירועים"));
+    const legend = sortable("sm-type", [...by], [["סוג", x => x[0]], ["אירועים", x => x[1]]], list => h("div.db-legend", null, list.map(([t, n]) => h("div", null, h("i", { style: `background:${tColor(t)}` }), h("span", null, t),
+      h("b", null, n), h("small", null, tot ? `${Math.round(n / tot * 100)}%` : "")))), [1, -1]);
+    const pie = h("section.sm-card", null, h("h3", null, "לפי סוג אירוע"), h("div.db-pie", null, donut, legend));
 
     // weeks
     const wk = new Map();
     for (const e of ev) { const k = weekKey(e.d); const m = wk.get(k) || wk.set(k, new Map()).get(k); m.set(e.t, (m.get(e.t) || 0) + 1); }
-    const weeks = [...wk.keys()].sort(), max = Math.max(1, ...[...wk.values()].map(m => [...m.values()].reduce((a, b) => a + b, 0)));
-    const W = 32, H = 110;
-    const trend = h("section.sm-card", null, h("h3", null, "לפי שבוע"),
-      weeks.length ? h("div.sm-scroll", null, sv("svg", { viewBox: `0 0 ${Math.max(weeks.length * W, 80)} ${H + 18}`, style: `width:${Math.max(weeks.length * W, 80)}px;height:${H + 18}px`, class: "sm-trend", role: "img", "aria-label": "אירועים לפי שבוע" },
-        ...weeks.map((k, i) => { let y = H; const g = sv("g", null, sv("title", null, `שבוע ${dm(k)}: ${[...wk.get(k)].map(([t, n]) => `${t} ${n}`).join(", ")}`));
-          for (const [t, n] of [...wk.get(k)]) { const hh = n / max * (H - 6); y -= hh; g.append(sv("rect", { x: i * W + 4, y, width: W - 8, height: hh, rx: 2, fill: tColor(t) })); }
-          g.append(sv("text", { x: i * W + W / 2, y: H + 13, "text-anchor": "middle", class: "sm-ax" }, dm(k).slice(0, 5))); return g; }))) : h("div.muted", null, "אין אירועים"));
+    const weeks = [...wk.keys()].sort(), total = m => [...m.values()].reduce((a, b) => a + b, 0), max = Math.max(1, ...[...wk.values()].map(total)), every = Math.ceil(weeks.length / 10);
+    const tip = h("div.db-tip", { role: "status" });
+    const trend = h("section.sm-card.wide.db-time", null, h("h3", null, "לפי שבוע"), weeks.length ? [h("div.db-cols", null, weeks.map((k, i) => {
+      const m = wk.get(k), p = hebParts(parseISO(k)), text = `שבוע ${p ? p.day + " " + p.month : dm(k)}: ${total(m)} (${[...m].map(([t, n]) => `${t} ${n}`).join(", ")})`;
+      const show = () => { tip.textContent = text; };
+      return h("button.db-col", { type: "button", title: text, "aria-label": text, on: { click: show, mouseenter: show, focus: show } },
+        h("span.db-stack", null, h("b", null, total(m)), on.filter(t => m.get(t)).map(t => h("i", { style: `height:${m.get(t) / max * 82}%;background:${tColor(t)}` }))),
+        h("small", null, i % every === 0 ? dm(k) : "\u00a0"));
+    })), tip] : h("div.muted", null, "אין אירועים"));
 
     // weekday x hour
     const grid = new Map(); let gmax = 0;
@@ -611,8 +774,9 @@
     // classes / subjects
     const cnt = (key) => { const m = new Map(); for (const e of ev) { const k = e[key] || "—"; m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => a[0].localeCompare(b[0], "he")); };
     const classes = cnt("c"), subjects = cnt("m");
-    const classCard = classes.length > 1 ? h("section.sm-card", null, h("h3", null, "לפי כיתה"), bars(classes, Math.max(...classes.map(x => x[1])))) : null;
-    const subjCard = subjects.length > 1 ? h("section.sm-card", null, h("h3", null, "לפי מקצוע"), bars(subjects, Math.max(...subjects.map(x => x[1])))) : null;
+    const nameNum = name => [[name, x => x[0]], ["אירועים", x => x[1]]];
+    const classCard = classes.length > 1 ? h("section.sm-card", null, h("h3", null, "לפי כיתה"), sortable("sm-cls", classes, nameNum("כיתה"), list => bars(list, Math.max(...classes.map(x => x[1]))), [0, 1])) : null;
+    const subjCard = subjects.length > 1 ? h("section.sm-card", null, h("h3", null, "לפי מקצוע"), sortable("sm-subj", subjects, nameNum("מקצוע"), list => bars(list, Math.max(...subjects.map(x => x[1]))), [0, 1])) : null;
 
     // students: alphabetical, never ordered by severity; a flag over the threshold
     const flagOf = r => !partial && r.bad && (r.l ? r.bad / r.l * 100 >= sm.pct : r.bad >= (window.PX_N || 5));
@@ -622,6 +786,12 @@
       return { ...s, mine, bad, byT: on.map(t => mine.filter(e => e.t === t).length), n: sm.notes ? (sm.notes[s.s] || 0) : null };
     }).sort((a, b) => a.c.localeCompare(b.c, "he") || a.s.localeCompare(b.s, "he"));
     const shown = rows.filter(r => (!partial || r.mine.length) && (!sm.onlyFlag || flagOf(r)));
+    const heads = [["s", "תלמיד", r => r.s], ["c", "כיתה", r => r.c], ["l", "שיעורים", r => r.l || 0], ...on.map((t, i) => ["t:" + t, t, r => r.byT[i]]),
+      ...(sm.notes ? [["n", "הערות", r => r.n || 0]] : []), ["p", "אחוז", r => (r.l ? r.bad / r.l : 0)]];
+    const by_ = sm.sort && heads.find(x => x[0] === sm.sort.k);
+    if (by_) shown.sort((a, b) => sortCmp(by_[2](a), by_[2](b)) * sm.sort.dir);
+    const setSort = (k) => { const same = sm.sort && sm.sort.k === k; sm.sort = { k, dir: same ? -sm.sort.dir : k === "s" || k === "c" ? 1 : -1 }; paintSum(); };
+    const arrow = k => (sm.sort && sm.sort.k === k ? (sm.sort.dir > 0 ? " ▲" : " ▼") : " ↕");
     // the threshold acts at once (each step of the arrows, each digit); with a subject/teacher filter the percent means nothing, so it says so
     let pctT;
     const pctIn = h("input.input.sm-pct", { type: "number", inputmode: "numeric", min: 1, max: 100, value: sm.pct, "aria-label": "אחוז סף", disabled: partial, on: { input: e => {
@@ -633,7 +803,7 @@
     const pctOn = haveLessons && !partial;
     const flagBar = h("div.sm-flagbar", null,
       h("div.sm-flagrow", null,
-        h("span", null, haveLessons ? "🚩 דגל לתלמיד שהאירועים השליליים שלו (בלי חיזוק חיובי) הם לפחות" : "🚩 דגל לתלמיד עם לפחות 5 אירועים שליליים (בדוח אין מספר שיעורים, אז לא מחשבים אחוז)"),
+        h("span", null, haveLessons ? "🚩 דגל לתלמיד שהאירועים השליליים שלו הם לפחות" : "🚩 דגל לתלמיד עם לפחות 5 אירועים שליליים (בדוח אין מספר שיעורים, אז לא מחשבים אחוז)"),
         haveLessons ? pctIn : null, haveLessons ? h("span", null, "% מהשיעורים שלו") : null),
       h("div.sm-flagrow", null,
         partial ? h("span.muted", null, "הדגלים כבויים כשמסננים לפי מקצוע או מורה, כי מספר השיעורים הוא של כל התלמיד.")
@@ -644,7 +814,8 @@
       h("div", null, h("i", { style: `background:${tColor(e.t)}` }), h("b", null, e.t), h("span", null, `${dayName(e.d)} ${dm(e.d)}${e.h ? ` · שעה ${e.h}` : ""}`),
         h("span.muted", null, [e.m, e.u].filter(Boolean).join(" · ")), e.j ? h("span.tag", null, "מוצדק") : null)));
     const pctOf = r => !partial && r.l && r.bad ? `${(r.bad / r.l * 100).toFixed(1).replace(/\.0$/, "")}%` : "";
-    const cardsList = h("div.sm-cards", null, shown.map(r => {
+    const cardSort = h("div.sort-ctl", null, h("span", null, "מיון:"), heads.map(([k, t]) => h("button", { type: "button", class: sm.sort && sm.sort.k === k ? "on" : "", on: { click: () => setSort(k) } }, t, arrow(k))));
+    const cardsList = h("div.sm-cards", null, cardSort, shown.map(r => {
       const open = sm.open === r.s + "|" + r.c, fl = flagOf(r), toggle = () => { sm.open = open ? null : r.s + "|" + r.c; paintSum(); };
       return h("div.sm-stu", { class: (fl ? "flag " : "") + (open ? "open" : ""), tabindex: r.mine.length ? 0 : null, on: r.mine.length ? { click: toggle } : {} },
         h("div.sm-stu-top", null, h("b.sm-stu-name", null, r.s), fl ? h("span.sm-flag", null, "🚩 דגל") : null, pctOf(r) ? h("span.sm-stu-pct", null, pctOf(r)) : null),
@@ -654,8 +825,8 @@
         open ? evList(r) : null);
     }));
     const tbl = h("table.sm-table", null,
-      h("thead", null, h("tr", null, h("th", null, "תלמיד"), h("th", null, "כיתה"), h("th", null, "שיעורים"), on.map(t => h("th", { style: `color:${tColor(t)}` }, t)),
-        sm.notes ? h("th", null, "הערות") : null, h("th", null, "אחוז"), h("th"))),
+      h("thead", null, h("tr", null, heads.map(([k, t]) => h("th.sm-th-sort", { "aria-sort": sm.sort && sm.sort.k === k ? (sm.sort.dir > 0 ? "ascending" : "descending") : null },
+        h("button", { type: "button", style: k.startsWith("t:") ? `color:${tColor(t)}` : "", on: { click: () => setSort(k) } }, t, arrow(k)))), h("th"))),
       h("tbody", null, shown.flatMap(r => {
         const open = sm.open === r.s + "|" + r.c, fl = flagOf(r);
         const tr = h("tr", { class: (fl ? "flag " : "") + (open ? "open" : ""), tabindex: r.mine.length ? 0 : null, on: r.mine.length ? { click: () => { sm.open = open ? null : r.s + "|" + r.c; paintSum(); },
@@ -671,11 +842,12 @@
     const dl = h("button.btn.dl", { type: "button", on: { click: () => csvOut(shown, on) } }, icon("download"), "אקסל");
     const tableCard = h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, `לפי תלמיד (${shown.length})`), dl), flagBar,
       shown.length ? [h("div.sm-scroll", null, tbl), cardsList] : h("div.muted", null, "אין תלמידים לתצוגה"),
-      h("p.muted.sm-foot", null, partial ? "בסינון לפי מקצוע או מורה אין אחוזים ודגלים, כי מספר השיעורים הוא של כל התלמיד." : "הרשימה לפי סדר האלף־בית, בלי דירוג. אחוז = אירועים מכלל השיעורים של התלמיד בתקופה."));
+      h("p.muted.sm-foot", null, partial ? "בסינון לפי מקצוע או מורה אין אחוזים ודגלים, כי מספר השיעורים הוא של כל התלמיד." : "לחיצה על כותרת ממיינת. אחוז = אירועים מכלל השיעורים של התלמיד בתקופה."));
 
     const sc = sm.scope, scope = sc ? h("div.smx-scope", null, h("b", null, sc.names.slice(0, 4).join(" · ") + (sc.names.length > 4 ? ` ועוד ${sc.names.length - 4}` : "")),
       h("span", null, `${sc.period} · ${dm(sc.from)}–${dm(sc.to)}`)) : null;
-    out.replaceChildren(...[scope, filters, typeChips, stats, h("div.sm-grid", null, pie, trend, heat, classCard, subjCard), tableCard].filter(Boolean));
+    for (const [card, t] of [[trend, `${weeks.length} שבועות`], [pie, `${tot} אירועים`], [heat, `${tot} אירועים`], [classCard, `${classes.length} כיתות`], [subjCard, `${subjects.length} מקצועות`], [tableCard, `${shown.length} תלמידים`]]) if (card) card.dataset.nav = t;
+    out.replaceChildren(...[scope, filters, typeChips, stats, trend, h("div.sm-grid", null, pie, heat, classCard, subjCard), tableCard].filter(Boolean));
   }
 
   function csvOut(rows, types) {
@@ -733,9 +905,7 @@
       fills.dl = dl;
       bar.replaceChildren(
         h("div.chips", null, chip("החודש", ...m0), chip("חודש קודם", ...m1), chip("כל השנה", schoolYearStart(), iso(new Date()))),
-        h("div.fills-dates", null,
-          datePicker({ value: fills.from, allowSat: true, label: "מתאריך", onPick: d => setRange(d, fills.to < d ? d : fills.to) }),
-          datePicker({ value: fills.to, allowSat: true, label: "עד", onPick: d => setRange(fills.from > d ? d : fills.from, d) })),
+        dateRange({ from: fills.from, to: fills.to, onApply: setRange }),
         seg);
     }
     function paintOut() {
@@ -780,9 +950,9 @@
   }
 
   // ── מבט על: a dashboard of absences and covered lessons (the whole school) ─────────────────
-  const db = { range: "year", from: "", to: "", data: null, seq: 0, f: { t: "", r: "", c: "", m: "", w: "" }, all: false };
-  const R_COLOR = { "מחלה": "#3b82f6", "מחלת ילד": "#22b8ee", "אחר": "#94a3b8", "הצהרה": "#8b7cf6", "הרצאה": "#14b8a6", "חופשה": "#ff8a1c" };
-  const R_FALL = ["#f0609e", "#4f46e5", "#f5b10b", "#0ea5e9", "#a78bfa", "#2dd4bf"];
+  const db = { range: "year", from: "", to: "", data: null, seq: 0, f: { t: "", r: "", c: "", m: "", w: "" }, all: false, sort: { k: "days", dir: -1 } };
+  const R_COLOR = { "מחלה": "#2a78d6", "מחלת ילד": "#eb6834", "הצהרה": "#1baf7a", "אחר": "#7c828d", "הרצאה": "#6b4fc4", "חופשה": "#eda100" };
+  const R_FALL = ["#e34948", "#d9559b", "#8a5a2b", "#008300"];
   const rColor = r => R_COLOR[r] || R_FALL[[...r].reduce((a, c) => a + c.charCodeAt(0), 0) % R_FALL.length];
 
   function dashRange(k) {
@@ -793,6 +963,7 @@
     if (k === "all") return [schoolYearStart(), `${Number(schoolYearStart().slice(0, 4)) + 1}-06-30`];
     return [db.from, db.to];
   }
+  db.leave = () => { if (!db.focus) return; db.focus = null; db.range = "year"; db.from = db.to = ""; db.data = null; db.f = { t: "", r: "", c: "", m: "", w: "" }; };
   function loadDash() {
     if (!db.from) [db.from, db.to] = dashRange(db.range);
     paintDashBar();
@@ -801,10 +972,8 @@
   function paintDashBar() {
     const bar = $("#dashBar");
     const chip = (k, t) => h("button.chip", { type: "button", class: db.range === k ? "on" : "", on: { click: () => {
-      db.range = k; if (k !== "custom") [db.from, db.to] = dashRange(k); db.data = null; paintDashBar(); if (k !== "custom") fetchDash(); } } }, t);
-    const dates = db.range === "custom" ? h("div.fills-dates", null,
-      datePicker({ value: db.from, allowSat: true, label: "מתאריך", onPick: d => { db.from = d; if (db.to < d) db.to = d; paintDashBar(); fetchDash(); } }),
-      datePicker({ value: db.to, allowSat: true, label: "עד", onPick: d => { db.to = d; if (db.from > d) db.from = d; paintDashBar(); fetchDash(); } })) : null;
+      db.range = k; db.focus = null; if (k !== "custom") [db.from, db.to] = dashRange(k); db.data = null; paintDashBar(); if (k !== "custom") fetchDash(); } } }, t);
+    const dates = db.range === "custom" ? dateRange({ from: db.from, to: db.to, onApply: (a, b) => { db.from = a; db.to = b; db.data = null; paintDashBar(); fetchDash(); } }) : null;
     put(bar, h("div.chips", null, chip("month", "החודש"), chip("prev", "חודש קודם"), chip("year", "מתחילת השנה"), chip("all", "כל השנה"), chip("custom", "תאריכים")), dates,
       db.busy ? h("span.smx-status", { role: "status" }, "מעדכן…") : null);
   }
@@ -816,7 +985,7 @@
     try {
       const r = await api(`/api/dashboard?from=${db.from}&to=${db.to}`);
       if (my !== db.seq) return;
-      db.data = r; db.f = { t: "", r: "", c: "", m: "", w: "" };
+      db.data = r; db.f = { t: "", r: "", c: "", m: "", w: "", ...(db.focus && db.focus.f) };
     } catch (err) {
       if (my !== db.seq) return;
       db.busy = false; db.data = null; out.classList.remove("smx-busy"); paintDashBar();
@@ -832,14 +1001,16 @@
     const wd = iso_ => parseISO(iso_).getDay();
     const lessonInfo = l => objInfo({ label: l, group: true });
     // every row once, with its class and subject
-    const lessons = D.lessons.map(x => { const i = lessonInfo(x.l); return { ...x, c: i.cls || "—", m: i.subject || "—", w: wd(x.d) }; });
+    const lessons = D.lessons.map(x => { const i = lessonInfo(x.l); return { ...x, c: plainCls(i.cls) || "—", m: i.subject || "—", w: wd(x.d) }; });
     const fills = D.fills.map(x => ({ ...x, w: wd(x.d) }));
     const days = D.days.map(x => ({ ...x, w: wd(x.d) }));
     const uniq = (arr, k) => [...new Set(arr.map(x => x[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "he"));
     const okDay = x => (!F.t || x.t === F.t) && (!F.r || x.r === F.r) && (F.w === "" || String(x.w) === F.w);
     const okLes = x => okDay(x) && (!F.c || x.c === F.c) && (!F.m || x.m === F.m);
     const okFill = x => (!F.c || x.c === F.c) && (!F.m || x.m === F.m) && (F.w === "" || String(x.w) === F.w) && (!F.t || x.i === F.t) ;
-    const dd = days.filter(okDay), ll = lessons.filter(okLes), ff = fills.filter(okFill);
+    const ll = lessons.filter(okLes), ff = fills.filter(okFill);
+    let dd = days.filter(okDay);
+    if (db.focus && F.c) { const hit = new Set(ll.map(x => x.t + "|" + x.d)); dd = dd.filter(x => hit.has(x.t + "|" + x.d)); }   // one class: only the days that touched it
     if (!days.length && !fills.length) { out.replaceChildren(h("div.empty-state", null, "אין היעדרויות או מילויי מקום בתקופה הזו")); return; }
 
     const sel = (key, label, vals, fmt = v => v) => vals.length > 1 ? h("select.smx-sel", { "aria-label": label, class: F[key] ? "set" : "",
@@ -857,48 +1028,69 @@
       stat(nLes, "שיעורים בלי המורה"), stat(`${pct}%`, `כיסוי (${nFil} מולאו)`, pct >= 90 ? "#14b8a6" : pct >= 70 ? "#ff8a1c" : "#ef3d4f"),
       window.NO_COVER_RANK ? null : stat(ff.length, "שעות מילוי מקום"), miss ? stat(miss, "בלי אישור מחלה", "#ef3d4f") : null);
 
-    // reasons: donut
+    // reasons: donut, its legend under it
     const rs = new Map(); dd.forEach(x => rs.set(x.r, (rs.get(x.r) || 0) + 1));
-    const rArr = [...rs].sort((a, b) => b[1] - a[1]), rTot = dd.length, R = 52, C = 2 * Math.PI * R;
+    const rArr = [...rs].sort((a, b) => b[1] - a[1]), rTot = dd.length, R = 52, C = 2 * Math.PI * R, gap = rArr.length > 1 ? 2.5 : 0;
     let acc = 0;
     const donut = sv("svg", { viewBox: "0 0 140 140", class: "sm-donut", role: "img", "aria-label": "ימי היעדרות לפי סיבה" },
-      sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: "var(--line)", "stroke-width": 20 }),
-      ...rArr.map(([r, n]) => { const len = n / rTot * C, c = sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: rColor(r), "stroke-width": 20,
-        "stroke-dasharray": `${len} ${C - len}`, "stroke-dashoffset": -acc, transform: "rotate(-90 70 70)" }); acc += len; return c; }),
-      sv("text", { x: 70, y: 76, "text-anchor": "middle", class: "sm-donut-n" }, rTot));
-    const reasonCard = h("section.sm-card", null, h("h3", null, "לפי סיבה"), h("div.sm-pie", null, donut,
-      h("div.sm-legend", null, rArr.map(([r, n]) => h("div", null, h("i", { style: `background:${rColor(r)}` }), h("span", null, r), h("b", null, n), h("span.muted", null, `${Math.round(n / rTot * 100)}%`))))));
+      ...rArr.map(([r, n]) => { const len = n / rTot * C, seen = Math.max(1.5, len - gap), c = sv("circle", { cx: 70, cy: 70, r: R, fill: "none", stroke: rColor(r), "stroke-width": 22,
+        "stroke-dasharray": `${seen} ${C - seen}`, "stroke-dashoffset": -acc, transform: "rotate(-90 70 70)" }, sv("title", null, `${r}: ${n}`)); acc += len; return c; }),
+      sv("text", { x: 70, y: 72, "text-anchor": "middle", class: "sm-donut-n" }, rTot),
+      sv("text", { x: 70, y: 88, "text-anchor": "middle", class: "sm-donut-l" }, "ימים"));
+    const reasonCard = h("section.sm-card", null, h("h3", null, "לפי סיבה"), h("div.db-pie", null, donut,
+      sortable("db-reason", rArr, [["סיבה", x => x[0]], ["ימים", x => x[1]]], list => h("div.db-legend", null, list.map(([r, n]) => h("div", null, h("i", { style: `background:${rColor(r)}` }), h("span", null, r), h("b", null, n), h("small", null, `${Math.round(n / rTot * 100)}%`)))), [1, -1])));
 
-    // months, stacked by reason
-    const mo = new Map(); dd.forEach(x => { const k = x.d.slice(0, 7); const m = mo.get(k) || mo.set(k, new Map()).get(k); m.set(x.r, (m.get(x.r) || 0) + 1); });
-    const mKeys = [...mo.keys()].sort(), mMax = Math.max(1, ...[...mo.values()].map(m => [...m.values()].reduce((a, b) => a + b, 0)));
-    const W = 52, H = 120;
-    const monthCard = h("section.sm-card", null, h("h3", null, "לפי חודש"), mKeys.length ? h("div.sm-scroll", null,
-      sv("svg", { viewBox: `0 0 ${Math.max(mKeys.length * W, 120)} ${H + 22}`, style: `width:${Math.max(mKeys.length * W, 120)}px;height:${H + 22}px`, class: "sm-trend", role: "img", "aria-label": "ימי היעדרות לפי חודש" },
-        ...mKeys.map((k, i) => { let y = H; const g = sv("g", null, sv("title", null, `${MONTHS[Number(k.slice(5)) - 1]}: ${[...mo.get(k)].map(([r, n]) => `${r} ${n}`).join(", ")}`));
-          for (const [r, n] of mo.get(k)) { const hh = n / mMax * (H - 28); y -= hh; g.append(sv("rect", { x: i * W + 8, y, width: W - 16, height: hh, rx: 3, fill: rColor(r) })); }
-          const tot = [...mo.get(k).values()].reduce((a, b) => a + b, 0);
-          g.append(sv("text", { x: i * W + W / 2, y: y - 4, "text-anchor": "middle", class: "sm-ax" }, tot));
-          g.append(sv("text", { x: i * W + W / 2, y: H + 15, "text-anchor": "middle", class: "sm-ax" }, MONTHS[Number(k.slice(5)) - 1])); return g; }))) : h("div.muted", null, "אין נתונים"));
+    // over time, stacked by reason: by week up to two months, by month beyond that
+    const today = todayISO(), lastD = dd.reduce((a, x) => (x.d > a ? x.d : a), today);
+    const end = db.to < lastD ? db.to : lastD;
+    const weekly = (parseISO(db.to) - parseISO(db.from)) / 864e5 <= 62;
+    const bucket = d => (weekly ? weekKey(d) : d.slice(0, 7));
+    const mo = new Map();
+    for (let d = db.from; d <= end; d = addDays(d, 1)) if (!mo.has(bucket(d))) mo.set(bucket(d), new Map());
+    dd.forEach(x => { const m = mo.get(bucket(x.d)); if (m) m.set(x.r, (m.get(x.r) || 0) + 1); });
+    const total = m => [...m.values()].reduce((a, b) => a + b, 0);
+    const mMax = Math.max(1, ...[...mo.values()].map(total));
+    const label = k => { if (!weekly) return [MONTHS[Number(k.slice(5)) - 1], k.slice(0, 4)];
+      const p = hebParts(parseISO(k)); return p ? [`${p.day} ${p.month}`, dm(k)] : [dm(k), ""]; };
+    const tip = h("div.db-tip", { role: "status" });
+    const monthCard = h("section.sm-card.wide.db-time", null,
+      h("div.sm-th", null, h("h3", null, "ימי היעדרות לאורך זמן"), h("small.muted", null, weekly ? "לפי שבוע" : "לפי חודש")),
+      h("div.db-keys", null, rArr.map(([r]) => h("span", null, h("i", { style: `background:${rColor(r)}` }), r))),
+      h("div.db-cols", null, [...mo].map(([k, m]) => {
+        const [a1, a2] = label(k), n = total(m), parts = rArr.filter(([r]) => m.get(r));
+        const text = `${weekly ? "שבוע " : ""}${a1}: ${n}` + (n ? ` (${parts.map(([r]) => `${r} ${m.get(r)}`).join(", ")})` : "");
+        const show = () => { tip.textContent = text; };
+        return h("button.db-col", { type: "button", title: text, "aria-label": text, on: { click: show, mouseenter: show, focus: show } },
+          h("span.db-stack", null, h("b", null, n), parts.map(([r]) => h("i", { style: `height:${m.get(r) / mMax * 82}%;background:${rColor(r)}` }))),
+          h("span.db-x", null, a1), h("small", null, a2));
+      })), tip);
 
     // weekdays
-    const wdc = [0, 1, 2, 3, 4, 5].map(d => [DAYS[d], dd.filter(x => x.w === d).length]);
-    const wdCard = h("section.sm-card", null, h("h3", null, "לפי יום בשבוע"), bars(wdc, Math.max(1, ...wdc.map(x => x[1]))));
+    const wdc = [0, 1, 2, 3, 4, 5].map(d => [DAYS[d], dd.filter(x => x.w === d).length, d]);
+    const wdCard = h("section.sm-card", null, h("h3", null, "לפי יום בשבוע"), sortable("db-wd", wdc, [["יום", x => x[2]], ["ימי היעדרות", x => x[1]]], list => bars(list, Math.max(1, ...wdc.map(x => x[1]))), [0, 1]));
 
     // who is absent most
     const byT = new Map();
     dd.forEach(x => { const o = byT.get(x.t) || byT.set(x.t, { t: x.t, days: 0, les: 0, fil: 0, r: new Map() }).get(x.t); o.days++; o.r.set(x.r, (o.r.get(x.r) || 0) + 1); });
     ll.forEach(x => { const o = byT.get(x.t); if (o) { o.les++; o.fil += x.f; } });
-    const tArr = [...byT.values()].sort((a, b) => b.days - a.days || b.les - a.les || a.t.localeCompare(b.t, "he"));
+    const byCount = x => [...x.r].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "he"));   // the chips and the sort use one order
+    const topR = x => byCount(x)[0];
+    const COLS = [["t", "מורה", x => x.t], ["days", "ימי היעדרות", x => x.days], ["les", "שיעורים", x => x.les], ["un", "לא מולאו", x => x.les - x.fil], ["r", "סיבות", x => topR(x)[0]]];
+    const S = db.sort, get = COLS.find(c => c[0] === S.k)[2];
+    const cmp = (a, b) => { const x = get(a), y = get(b); return (typeof x === "number" ? x - y : x.localeCompare(y, "he") || (S.k === "r" ? topR(a)[1] - topR(b)[1] : 0)) * S.dir; };
+    const tArr = [...byT.values()].sort((a, b) => cmp(a, b) || b.days - a.days || b.les - a.les || a.t.localeCompare(b.t, "he"));
     const tMax = Math.max(1, ...tArr.map(x => x.days)), shown = db.all ? tArr : tArr.slice(0, 12);
+    const th = ([k, t]) => h("th", { class: k === "t" || k === "r" ? "" : "num", "aria-sort": S.k === k ? (S.dir > 0 ? "ascending" : "descending") : null },
+      h("button", { type: "button", on: { click: () => { db.sort = { k, dir: S.k === k ? -S.dir : k === "t" || k === "r" ? 1 : -1 }; paintDash(); } } },
+        t, h("span.db-arrow", { "aria-hidden": "true" }, S.k === k ? (S.dir > 0 ? "▲" : "▼") : "↕")));
     const whoCard = h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, `מי נעדר הכי הרבה (${tArr.length} מורים)`),
-        tArr.length > 12 ? h("button.chip", { type: "button", on: { click: () => { db.all = !db.all; paintDash(); } } }, db.all ? "הצגת הראשונים בלבד" : "הצגת כולם") : null),
-      h("div.sm-scroll", null, h("table.sm-table", null,
-        h("thead", null, h("tr", null, h("th", null, "מורה"), h("th", null, "ימי היעדרות"), h("th"), h("th", null, "שיעורים"), h("th", null, "לא מולאו"), h("th", null, "סיבות"))),
-        h("tbody", null, shown.map(x => h("tr", null, h("td", null, x.t), h("td", null, x.days),
-          h("td.dbar", null, h("span.sb-t", null, h("i", { style: `width:${Math.max(3, x.days / tMax * 100)}%` }))),
-          h("td", null, x.les), h("td", { class: x.les - x.fil ? "" : "zero" }, x.les - x.fil),
-          h("td", null, [...x.r].sort((a, b) => b[1] - a[1]).map(([r, n]) => h("span.dchip", { style: `--c:${rColor(r)}` }, `${r} ${n}`)))))))),
+        tArr.length > 12 ? h("button.chip", { type: "button", on: { click: () => { db.all = !db.all; paintDash(); } } }, db.all ? "הצגת 12 הראשונים" : `הצגת כל ${tArr.length}`) : null),
+      h("div.db-scroll", null, h("table.db-table", null,
+        h("thead", null, h("tr", null, COLS.map(th))),
+        h("tbody", null, shown.map(x => h("tr", null, h("td", null, x.t),
+          h("td.num", null, h("span.db-meter", null, h("b", null, x.days), h("span", null, h("i", { style: `width:${x.days / tMax * 100}%` })))),
+          h("td.num", null, x.les), h("td", { class: x.les - x.fil ? "num" : "num zero" }, x.les - x.fil),
+          h("td", null, byCount(x).map(([r, n]) => h("span.dchip", { style: `--c:${rColor(r)}` }, `${r} ${n}`)))))))),
       h("p.muted.sm-foot", null, "הנתונים לפי שוטף, בתקופה ובסינון שנבחרו. ימי היעדרות כוללים כל סיבה."));
 
     // when lessons stay without a substitute: day x hour
@@ -913,27 +1105,23 @@
 
     // classes and subjects hit by absences
     const cnt = (arr, key) => { const m = new Map(); arr.forEach(x => { const o = m.get(x[key]) || m.set(x[key], { n: 0, u: 0 }).get(x[key]); o.n++; o.u += x.f ? 0 : 1; }); return [...m].sort((a, b) => b[1].n - a[1].n); };
-    const pair = (arr, lim) => { const mx = Math.max(1, ...arr.map(x => x[1].n)); return h("div.sm-bars", null, arr.slice(0, lim).map(([k, o]) => h("div.sm-bar", null,
-      h("span.sb-l", { title: k }, k), h("span.sb-t", null, h("i", { style: `width:${Math.max(2, o.n / mx * 100)}%` })), h("b", null, o.u ? `${o.n} · ${o.u} בלי` : o.n)))); };
-    const clsCard = h("section.sm-card", null, h("h3", null, "כיתות שנפגעו (שיעורים בלי המורה)"), pair(cnt(ll, "c"), 10));
-    const subjCard = h("section.sm-card", null, h("h3", null, "מקצועות שנפגעו"), pair(cnt(ll, "m"), 10));
+    const pair = (id, name, arr) => { const mx = Math.max(1, ...arr.map(x => x[1].n)); return sortable(id, arr, [[name, x => x[0]], ["שיעורים", x => x[1].n], ["בלי ממלא", x => x[1].u]],
+      list => h("div.sm-bars", null, list.map(([k, o]) => h("div.sm-bar", null,
+        h("span.sb-l", { title: k }, k), h("span.sb-t", null, h("i", { style: `width:${Math.max(2, o.n / mx * 100)}%` })), h("b", null, o.u ? `${o.n} · ${o.u} בלי` : o.n)))), [1, -1]); };
+    const clsCard = h("section.sm-card", null, h("h3", null, "כיתות שנפגעו (שיעורים בלי המורה)"), pair("db-cls", "כיתה", cnt(ll, "c")));
+    const subjCard = h("section.sm-card", null, h("h3", null, "מקצועות שנפגעו"), pair("db-subj", "מקצוע", cnt(ll, "m")));
 
     // who covered the most
     const fc = new Map(); ff.forEach(x => fc.set(x.u, (fc.get(x.u) || 0) + 1));
     const fArr = [...fc].sort((a, b) => b[1] - a[1]), fMax = Math.max(1, ...fArr.map(x => x[1]));
-    const coverCard = h("section.sm-card", null, h("h3", null, `מי מילא הכי הרבה מקום (${ff.length} שעות)`), fArr.length ? bars(fArr.slice(0, 12), fMax) : h("div.muted", null, "אין מילויים"));
+    const coverCard = h("section.sm-card", null, h("h3", null, `מי מילא הכי הרבה מקום (${ff.length} שעות)`), fArr.length ? sortable("db-cover", fArr, [["מורה", x => x[0]], ["שעות", x => x[1]]], list => bars(list, fMax), [1, -1]) : h("div.muted", null, "אין מילויים"));
 
-    // weeks
-    const wk = new Map(); dd.forEach(x => { const k = weekKey(x.d); wk.set(k, (wk.get(k) || 0) + 1); });
-    const wKeys = [...wk.keys()].sort(), wMax = Math.max(1, ...wk.values());
-    const Wd = 30, Hd = 100;
-    const weekCard = h("section.sm-card", null, h("h3", null, "ימי היעדרות לפי שבוע"), wKeys.length ? h("div.sm-scroll", null,
-      sv("svg", { viewBox: `0 0 ${Math.max(wKeys.length * Wd, 120)} ${Hd + 20}`, style: `width:${Math.max(wKeys.length * Wd, 120)}px;height:${Hd + 20}px`, class: "sm-trend", role: "img", "aria-label": "ימי היעדרות לפי שבוע" },
-        ...wKeys.map((k, i) => { const n = wk.get(k), hh = n / wMax * (Hd - 8);
-          return sv("g", null, sv("title", null, `שבוע ${dm(k)}: ${n}`), sv("rect", { x: i * Wd + 5, y: Hd - hh, width: Wd - 10, height: hh, rx: 3, fill: "var(--accent)" }),
-            sv("text", { x: i * Wd + Wd / 2, y: Hd + 13, "text-anchor": "middle", class: "sm-ax" }, dm(k).slice(0, 5))); }))) : h("div.muted", null, "אין נתונים"));
-
-    $("#dashOut").replaceChildren(filters, stats, h("div.sm-grid", null, monthCard, reasonCard, wdCard, weekCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard])), whoCard);   // the principal's page has no ranking of substitutes
+    for (const [card, t] of [[monthCard, `${dd.length} ימים`], [reasonCard, `${rArr.length} סיבות`], [wdCard, `${dd.length} ימים`], [heat, `${un.length} שיעורים`],
+      [clsCard, `${cnt(ll, "c").length} כיתות`], [subjCard, `${cnt(ll, "m").length} מקצועות`], [whoCard, `${tArr.length} מורים`]]) card.dataset.nav = t;
+    const focus = db.focus ? h("div.db-focus", null, h("div", null, h("b", null, db.focus.title), h("small", null, `${dm(db.from)}–${dm(db.to)}`)),
+      h("button.btn.primary", { type: "button", on: { click: () => { db.leave(); showView("today"); } } }, "חזרה להיום")) : "";
+    $("#dashOut").replaceChildren(focus, filters, stats, monthCard, h("div.sm-grid", null, reasonCard, wdCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard])), whoCard);   // the principal's page has no ranking of substitutes
+    if (db.focus && db.focus.go === "heat") { db.focus.go = ""; setTimeout(() => heat.scrollIntoView({ block: "center" }), 150); }
   }
 
   // ── week ─────────────────────────────────────────────────────────────
@@ -1991,8 +2179,10 @@
       ab.from = addDays(ab.from, span * dir); ab.to = addDays(ab.to, span * dir); loadAbsences();
     } else { let d = addDays(ab.from, dir); if (parseISO(d).getDay() === 6) d = addDays(d, dir); absGo("day", d); }
   }
-  const fromPick = datePicker({ value: ab.from, label: "מ־", allowSat: true, onPick: d => { ab.mode = "range"; ab.from = d; if (ab.to < d) ab.to = d; state.absDate = d; loadAbsences(); } });
-  const toPick = datePicker({ value: ab.to, label: "עד ", allowSat: true, onPick: d => { ab.mode = "range"; ab.to = d; if (ab.from > d) ab.from = d; loadAbsences(); } });
+  const fromPick = datePicker({ value: ab.from, label: "מ־", allowSat: true, onPick: () => absGoBtn.classList.add("wait") });
+  const toPick = datePicker({ value: ab.to, label: "עד ", allowSat: true, onPick: () => absGoBtn.classList.add("wait") });
+  const absGoBtn = h("button.btn.primary.dr-go", { type: "button", on: { click: () => {
+    const [a, b] = [fromPick.getValue(), toPick.getValue()].sort(); ab.mode = "range"; ab.from = a; ab.to = b; state.absDate = a; absGoBtn.classList.remove("wait"); loadAbsences(); } } }, "הצגה");
   $("#newAbsence").onclick = () => openNewAbsence();
   $("#absMore").onclick = () => { ab.more = !ab.more; paintMore(); };
   /** The panel behind "עוד": the free date range, teacher, reason, order and the reports. */
@@ -2028,7 +2218,7 @@
       chip("החודש", ab.mode === "month" && ab.from.slice(0, 7) === t.slice(0, 7), () => absGo("month", t)));
     put($("#absRange"),
       h("button.icon-btn", { type: "button", "aria-label": "הקודם", title: "הקודם", on: { click: () => absStep(-1) } }, icon("prev")),
-      fromPick, toPick,
+      fromPick, toPick, absGoBtn,
       h("button.icon-btn", { type: "button", "aria-label": "הבא", title: "הבא", on: { click: () => absStep(1) } }, icon("next")));
     paintMore();
     const list = $("#absList"), key = `${ab.from}|${ab.to}`;
