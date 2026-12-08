@@ -978,6 +978,7 @@
 
   function dashRange(k) {
     const t = todayISO();
+    if (k === "week") return [weekKey(t), t];
     if (k === "month") return monthRange(0);
     if (k === "prev") return monthRange(-1);
     if (k === "year") return [schoolYearStart(), t];
@@ -995,7 +996,7 @@
     const chip = (k, t) => h("button.chip", { type: "button", class: db.range === k ? "on" : "", on: { click: () => {
       db.range = k; db.focus = null; if (k !== "custom") [db.from, db.to] = dashRange(k); db.data = null; paintDashBar(); if (k !== "custom") fetchDash(); } } }, t);
     const dates = db.range === "custom" ? dateRange({ from: db.from, to: db.to, onApply: (a, b) => { db.from = a; db.to = b; db.data = null; paintDashBar(); fetchDash(); } }) : null;
-    put(bar, h("div.chips", null, chip("month", "החודש"), chip("prev", "חודש קודם"), chip("year", "מתחילת השנה"), chip("all", "כל השנה"), chip("custom", "תאריכים")), dates,
+    put(bar, h("div.chips", null, db.def ? chip("week", "השבוע") : null, chip("month", "החודש"), chip("prev", "חודש קודם"), chip("year", "מתחילת השנה"), chip("all", "כל השנה"), chip("custom", "תאריכים")), dates,
       db.busy ? h("span.smx-status", { role: "status" }, "מעדכן…") : null);
   }
   async function fetchDash() {
@@ -1061,21 +1062,21 @@
     const reasonCard = h("section.sm-card", null, h("h3", null, "לפי סיבה"), h("div.db-pie", null, donut,
       sortable("db-reason", rArr, [["סיבה", x => x[0]], ["ימים", x => x[1]]], list => h("div.db-legend", null, list.map(([r, n]) => h("div", null, h("i", { style: `background:${rColor(r)}` }), h("span", null, r), h("b", null, n), h("small", null, `${Math.round(n / rTot * 100)}%`)))), [1, -1])));
 
-    // over time, stacked by reason: by week up to two months, by month beyond that
+    // over time, stacked by reason: by day up to a week, by week up to two months, by month beyond that
     const today = todayISO(), lastD = dd.reduce((a, x) => (x.d > a ? x.d : a), today);
     const end = db.to < lastD ? db.to : lastD;
-    const weekly = (parseISO(db.to) - parseISO(db.from)) / 864e5 <= 62;
-    const bucket = d => (weekly ? weekKey(d) : d.slice(0, 7));
+    const span = (parseISO(db.to) - parseISO(db.from)) / 864e5, daily = span < 7, weekly = !daily && span <= 62;
+    const bucket = d => (daily ? d : weekly ? weekKey(d) : d.slice(0, 7));
     const mo = new Map();
     for (let d = db.from; d <= end; d = addDays(d, 1)) if (!mo.has(bucket(d))) mo.set(bucket(d), new Map());
     dd.forEach(x => { const m = mo.get(bucket(x.d)); if (m) m.set(x.r, (m.get(x.r) || 0) + 1); });
     const total = m => [...m.values()].reduce((a, b) => a + b, 0);
     const mMax = Math.max(1, ...[...mo.values()].map(total));
-    const label = k => { if (!weekly) return [MONTHS[Number(k.slice(5)) - 1], k.slice(0, 4)];
+    const label = k => { if (daily) return [DAYS[parseISO(k).getDay()], dm(k)]; if (!weekly) return [MONTHS[Number(k.slice(5)) - 1], k.slice(0, 4)];
       const p = hebParts(parseISO(k)); return p ? [`${p.day} ${p.month}`, dm(k)] : [dm(k), ""]; };
     const tip = h("div.db-tip", { role: "status" });
     const monthCard = h("section.sm-card.wide.db-time", null,
-      h("div.sm-th", null, h("h3", null, "ימי היעדרות לאורך זמן"), h("small.muted", null, weekly ? "לפי שבוע" : "לפי חודש")),
+      h("div.sm-th", null, h("h3", null, "ימי היעדרות לאורך זמן"), h("small.muted", null, daily ? "לפי יום" : weekly ? "לפי שבוע" : "לפי חודש")),
       h("div.db-keys", null, rArr.map(([r]) => h("span", null, h("i", { style: `background:${rColor(r)}` }), r))),
       h("div.db-cols", null, [...mo].map(([k, m]) => {
         const [a1, a2] = label(k), n = total(m), parts = rArr.filter(([r]) => m.get(r));
@@ -3561,7 +3562,7 @@
   let pxT;
   window.PX_SAVE_PCT = v => { clearTimeout(pxT); pxT = setTimeout(() => { if (PX.prefs) { PX.prefs.studentPct = v; api("/api/prefs", { method: "POST", body: { prefs: PX.prefs } }).catch(() => {}); } }, 600); };
   pxTabs();
-  db.range = db.def = "month";      // ניהולית opens the overview on the current month (פארית keeps the whole year)
+  db.range = db.def = "week";       // ניהולית opens the overview on the current week (פארית keeps the whole year)
   document.querySelector('.tab[data-view="dash"]').addEventListener("click", () => { if (db.focus) { db.leave(); loadDash(); } });
   (async () => {
     if (tg) { tg.ready(); tg.expand(); }
