@@ -8,8 +8,8 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <script>try{var t=localStorage.getItem("diaryTheme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
-  <link rel="stylesheet" href="style.css?v=1796237058">
-  <link rel="stylesheet" href="../glass-theme.css?v=1796237058">
+  <link rel="stylesheet" href="style.css?v=1796731969">
+  <link rel="stylesheet" href="../glass-theme.css?v=1796731969">
 
 <style>
 /* teacher mode: the portal around it provides the header and the tabs; only the week and the lesson report remain */
@@ -69,6 +69,7 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
         <button class="tab" data-view="dash" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M3.6 15.5a8.4 8.4 0 0 1 16.8 0z"/><path d="M3.6 15.5a8.4 8.4 0 0 1 16.8 0"/><path d="M12 15.5l3.6-4.6"/><circle cx="12" cy="15.5" r="1.3"/><path d="M3.5 19.5h17"/></svg><span class="t-full">מבט על</span><span class="t-short">מבט על</span></button>
         <button class="tab" data-view="sum" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="f" x="3.5" y="3.5" width="17" height="17" rx="4.5"/><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M8 16.5v-3M12 16.5v-9M16 16.5v-5.5"/></svg><span class="t-full">תמונת מצב</span><span class="t-short">מצב</span></button>
         <button class="tab" data-view="duty" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="9" cy="14.5" r="5"/><path d="M14 14.5a5 5 0 1 1-5-5h11.5a.5.5 0 0 1 .5.5v2.3a.5.5 0 0 1-.4.5L14 13.6"/><circle cx="9" cy="14.5" r="1.4"/><path d="M8.5 6.5V4M5.6 7.2 4.4 5.4M11.4 7.2l1.2-1.8"/></svg><span class="t-full">תורני חצר</span><span class="t-short">תורנות</span></button>
+        <button class="tab" data-view="exams" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M15 3.5V7h3.5"/><path d="m9 13 2 2 4-4.5"/></svg><span class="t-full">מבחנים</span><span class="t-short">מבחנים</span></button>
         <button class="tab" data-view="fills" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="12" cy="12" r="4.2"/><path d="M4.6 9.2A7.8 7.8 0 0 1 18.3 7"/><path d="M19.2 3.6v4h-4"/><path d="M19.4 14.8A7.8 7.8 0 0 1 5.7 17"/><path d="M4.8 20.4v-4h4"/></svg><span class="t-full">מילויי מקום</span><span class="t-short">מילויים</span></button>
       </nav>
       <div class="who" id="who"></div>
@@ -155,6 +156,11 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
         <h1 class="week-title">מי תורן חצר</h1>
         <div id="dutyOut"></div>
       </section>
+      <section id="view-exams" class="view hidden">
+        <h1 class="week-title">מבחנים</h1>
+        <div id="examsBar" class="ex-bar"></div>
+        <div id="examsOut"></div>
+      </section>
       <section id="view-fills" class="view hidden">
         <h1 class="week-title">מילויי מקום</h1>
         <div id="fillsBar" class="fills-bar"></div>
@@ -169,8 +175,8 @@ main { padding-top: 6px !important; padding-bottom: 28px !important; }
 
   <script src="/static/duty_ui.js?v=1.37.1"></script>
   <script src="../config.js"></script>
-  <script src="duty_ui.js?v=1796237058"></script>
-  <script src="app.js?v=1796237058"></script>
-  <script src="../glass-fx.js?v=1796237058" defer></script>
+  <script src="duty_ui.js?v=1796731969"></script>
+  <script src="app.js?v=1796731969"></script>
+  <script src="../glass-fx.js?v=1796731969" defer></script>
 </body>
 </html>

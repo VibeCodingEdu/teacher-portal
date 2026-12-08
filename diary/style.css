@@ -1322,3 +1322,26 @@ td .note-badge { margin-inline-start: 6px; font-size: .68rem; }
 /* the three event buttons: grey and faint, like the pencil before an event is chosen; colour only once pressed */
 .stu-q:not(.on):not(.stu-pen) { --qc: var(--ink-2); color: var(--ink-2); background: transparent; box-shadow: none; opacity: .38; }
 .stu-q:not(.on):not(.stu-pen):hover { opacity: .75; background: color-mix(in srgb, var(--ink-2) 10%, transparent); }
+
+/* ── מבחנים ───────────────────────────────────────────────── */
+.ex-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 4px 0 14px; }
+.ex-group { flex: 1; min-width: 200px; max-width: 420px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
+.ex-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.ex-card { text-align: start; display: grid; gap: 6px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
+.ex-card:hover { border-color: var(--accent-2, var(--accent)); }
+.ex-t { font-weight: 700; font-size: 1.05rem; }
+.ex-m { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: .9rem; }
+.ex-topic { color: var(--ink-2); font-size: .9rem; }
+.ex-row { display: grid; grid-template-columns: 1fr 120px; gap: 10px; }
+.ex-row .field input[type=number] { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
+.ex-students { display: grid; gap: 6px; }
+.ex-st { display: grid; grid-template-columns: minmax(120px, 1.2fr) 64px minmax(120px, 2fr); gap: 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.ex-name { font-weight: 600; display: flex; flex-direction: column; line-height: 1.25; }
+.ex-name small { color: var(--muted); font-weight: 400; }
+.ex-st input { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
+.ex-grade { text-align: center; font-weight: 700; font-size: 1.05rem; direction: ltr; }
+.sh-foot .btn.danger, .sh-foot .btn.ghost.danger { margin-inline-end: auto; }
+@media (max-width: 760px) {
+  .ex-st { grid-template-columns: 1fr 64px; }
+  .ex-st .ex-com { grid-column: 1 / -1; }
+}

@@ -194,6 +194,7 @@
       const b = opts.body;
       return dyCall(b.what === "notes" ? "sumNotes" : "sum", { objects: b.objects, division: b.division, dates: b.dates });
     }
+    if (u.pathname === "/api/exams") return post ? dyCall("exams", opts.body) : dyCall("exams", Object.fromEntries(q));
     if (u.pathname === "/api/event") return post ? dyCall("eventSave", { url: opts.body.url, draft: opts.body.draft }) : dyCall("event", { url: q.get("url") });
     throw new Error("זה לא זמין ביומן האישי");
   }
@@ -226,6 +227,7 @@
     // the portal's bottom bar opens this page straight on the summary, or on the disconnect question
     if (location.hash === "#sum") showView("sum");
     else if (location.hash === "#duty") showView("duty");
+    else if (location.hash === "#exams") showView("exams");
     else if (location.hash === "#out") setTimeout(dyDisconnect, 300);
   }
 
@@ -427,13 +429,14 @@
 
   function showView(v) {
     document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.dataset.view === v));
-    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
+    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty", "exams"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
     if (v === "fills") loadFills();
     if (v === "absences") loadAbsences();
     if (v === "tt") loadTT();
     if (v === "sum") loadSummary();
     if (v === "dash") loadDash();
     if (v === "duty") loadDuty();
+    if (v === "exams") loadExams();
   }
 
   /** "מי תורן חצר": the whole table, by day, by hour or by week. */
@@ -442,6 +445,143 @@
     out.replaceChildren(loading("טוען את לוח התורנות…"));
     try { const r = await api("/api/duty"); $("#view-duty h1").textContent = r.mine ? "התורנויות שלי בחצר" : "מי תורן חצר"; if (r.mine) DutyUI.mine(out, r); else DutyUI.view(out, r, { admin: () => api("/api/admin"), save: (op, p) => api("/api/admin", { method: "POST", body: { op, ...p } }) }); }
     catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
+  }
+
+  // ── מבחנים: tests and grades, written to סמארט סקול (see exams.py in the bot) ─────
+  //    A test is created without showing it to parents and students; every save is read back.
+  const ex = { opt: null, group: localStorage.getItem("exGroup") || "", lists: {} };
+  const exApi = (what, p = {}) => what === "options" || what === "list" || what === "get"
+    ? api(`/api/exams?${new URLSearchParams({ what, ...p })}`)
+    : api("/api/exams", { method: "POST", body: { what, ...p } });
+  function exDate(s) {
+    if (!s) return "";
+    const x = hebParts(parseISO(s));
+    return x ? `${dayName(s)} ${x.day} ${x.month} · ${dm(s)}` : `${dayName(s)} ${dm(s)}`;
+  }
+
+  async function loadExams() {
+    const bar = $("#examsBar"), out = $("#examsOut");
+    if (!ex.opt) {
+      out.replaceChildren(loading("טוען את הקבוצות שלך…"));
+      try { ex.opt = await exApi("options"); }
+      catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); return; }
+    }
+    const groups = ex.opt.groups || [];
+    if (!groups.length) { bar.replaceChildren(); out.replaceChildren(h("div.empty-state", null, "לא נמצאו קבוצות לימוד שלך בסמארט סקול.")); return; }
+    if (!groups.some(g => g.id === ex.group)) ex.group = groups[0].id;
+    const sel = h("select.ex-group", { "aria-label": "קבוצה", on: { change: () => { ex.group = sel.value; localStorage.setItem("exGroup", ex.group); loadExams(); } } },
+      groups.map(g => h("option", { value: g.id, selected: g.id === ex.group }, g.name)));
+    bar.replaceChildren(sel, h("button.btn.primary", { type: "button", on: { click: () => openNewExam() } }, icon("plus"), " מבחן חדש"));
+    const cached = ex.lists[ex.group];
+    out.replaceChildren(cached ? examList(cached) : loading("טוען את המבחנים…"));
+    try { ex.lists[ex.group] = (await exApi("list", { group: ex.group })).tests || []; }
+    catch (err) { if (!cached) out.replaceChildren(h("div.empty-state", null, err.message)); return; }
+    out.replaceChildren(examList(ex.lists[ex.group]));
+  }
+
+  function examList(list) {
+    if (!list.length) return h("div.empty-state", null, "עוד אין מבחנים בקבוצה הזאת. ", h("button.btn.link", { type: "button", on: { click: () => openNewExam() } }, "מבחן חדש"));
+    return h("div.ex-list", null, list.map(t => h("button.ex-card", { type: "button", on: { click: () => openExam(t.id, ex.group) } },
+      h("div.ex-t", null, t.title || "מבחן"),
+      h("div.ex-m", null, exDate(t.date), t.weight !== "" ? h("span.tag", null, `משקל ${t.weight}%`) : null),
+      t.topic && t.topic !== t.title ? h("div.ex-topic", null, t.topic) : null)));
+  }
+
+  function openNewExam() {
+    const o = ex.opt || { groups: [], types: [], weight: "1" };
+    let day = todayISO();
+    const title = h("input", { type: "text", maxlength: 80, placeholder: "למשל: מבחן בשברים" });
+    const group = h("select", null, o.groups.map(g => h("option", { value: g.id, selected: g.id === ex.group }, g.name)));
+    const type = h("select", null, o.types.map(t => h("option", { value: t.id, selected: t.id === "5" }, t.name)));
+    const topic = h("input", { type: "text", maxlength: 80, placeholder: "לא חובה" });
+    const weight = h("input", { type: "number", min: 0, max: 100, inputmode: "numeric", value: o.weight || "1" });
+    const err = h("p.error");
+    const go = h("button.btn.primary", { type: "button", on: { click: async () => {
+      err.textContent = "";
+      if (!title.value.trim()) { err.textContent = "חובה לכתוב שם למבחן"; title.focus(); return; }
+      const w = weight.value.trim();
+      if (!/^\d{1,3}$/.test(w) || +w > 100) { err.textContent = "משקל בין 0 ל-100"; weight.focus(); return; }
+      go.disabled = true; go.textContent = "שומר בסמארט סקול…";
+      try {
+        const r = await exApi("create", { draft: { title: title.value.trim(), group: group.value, date: day, type: type.value, topic: topic.value.trim(), weight: w } });
+        ex.group = group.value; localStorage.setItem("exGroup", ex.group); delete ex.lists[ex.group];
+        toast("✓ המבחן נשמר בסמארט סקול. אפשר להזין ציונים");
+        sheetGuard = null;
+        openExam(r.id, group.value, r.test);
+        loadExams();
+      } catch (e) { err.textContent = e.message; go.disabled = false; go.textContent = "שמירה והזנת ציונים"; }
+    } } }, "שמירה והזנת ציונים");
+    openSheet("מבחן חדש", "יישמר בסמארט סקול, בלי חשיפה להורים ולתלמידים", h("div", null,
+      h("div.field", null, h("label", null, "שם המבחן"), title),
+      h("div.field", null, h("label", null, "קבוצה"), group),
+      h("div.field", null, h("div.label", null, "תאריך"), datePicker({ value: day, onPick: v => { day = v; } })),
+      h("div.ex-row", null,
+        h("div.field", null, h("label", null, "סוג"), type),
+        h("div.field", null, h("label", null, "משקל (%)"), weight)),
+      h("div.field", null, h("label", null, "נושא"), topic),
+      err), [go]);
+    sheetGuard = () => !title.value.trim() || confirm("המבחן עוד לא נשמר. לסגור?");
+    setTimeout(() => title.focus(), 250);
+  }
+
+  async function openExam(id, groupId, preload) {
+    openSheet("ציונים", "", loading("פותח את המבחן…"));
+    let T = preload;
+    if (!T) {
+      try { T = (await exApi("get", { id })).test; }
+      catch (err) { openSheet("ציונים", "", h("div.empty-state", null, err.message)); return; }
+    }
+    const rows = new Map();     // key -> {grade, comment, start}
+    const list = h("div.ex-students");
+    const info = h("span.muted");
+    const dirty = () => [...rows.values()].some(r => r.grade.value.trim() !== r.g0 || r.comment.value.trim() !== r.c0);
+    const paintInfo = () => {
+      const filled = [...rows.values()].filter(r => r.grade.value.trim() !== "").length;
+      info.textContent = `${filled} מתוך ${rows.size} עם ציון` + (dirty() ? " · יש שינויים" : "");
+    };
+    for (const s of T.students) {
+      const grade = h("input.ex-grade", { type: "text", inputmode: "numeric", maxlength: 3, value: s.grade, "aria-label": `ציון ל${s.name}`, on: { input: paintInfo, focus: e => e.target.select() } });
+      const comment = h("input.ex-com", { type: "text", maxlength: 600, value: s.comment, placeholder: "הערה (לא חובה)", "aria-label": `הערה ל${s.name}`, on: { input: paintInfo } });
+      grade.addEventListener("keydown", e => {   // Enter jumps to the next student's grade
+        if (e.key !== "Enter") return; e.preventDefault();
+        const all = [...list.querySelectorAll(".ex-grade")], i = all.indexOf(grade);
+        if (all[i + 1]) all[i + 1].focus(); else saveBtn.focus();
+      });
+      rows.set(s.k, { grade, comment, g0: s.grade || "", c0: (s.comment || "").trim() });
+      list.append(h("div.ex-st", null, h("div.ex-name", null, s.name, s.cls ? h("small", null, s.cls) : null), grade, comment));
+    }
+    const saveBtn = h("button.btn.primary", { type: "button", on: { click: async () => {
+      const send = {};
+      for (const [k, r] of rows) {
+        const g = r.grade.value.trim(), c = r.comment.value.trim();
+        if (g === r.g0 && c === r.c0) continue;
+        if (g !== "" && (!/^\d{1,3}$/.test(g) || +g < T.min || +g > T.max)) { toast(`ציון ${g} לא בטווח ${T.min}–${T.max}`, true); r.grade.focus(); return; }
+        send[k] = { grade: g, comment: c };
+      }
+      if (!Object.keys(send).length) { toast("אין שינויים לשמור"); return; }
+      saveBtn.disabled = true; saveBtn.textContent = "שומר בסמארט סקול…";
+      try {
+        const res = await exApi("grades", { id, grades: send });
+        if (res.missed && res.missed.length) toast("לא נשמר אצל: " + res.missed.join(", ") + ". בדוק בסמארט סקול", true);
+        else toast("✓ הציונים נשמרו בסמארט סקול");
+        sheetGuard = null; closeSheet();
+      } catch (e) { toast(e.refused ? "לא נשמר: " + e.message : e.message, true); saveBtn.disabled = false; saveBtn.textContent = "שמירה"; }
+    } } }, "שמירה");
+    const delBtn = h("button.btn.ghost.danger", { type: "button", on: { click: async () => {
+      if (!confirm(`למחוק את "${T.title}" ואת כל הציונים שלו מסמארט סקול?\nאי אפשר לשחזר.`)) return;
+      delBtn.disabled = true; delBtn.textContent = "מוחק…";
+      try {
+        await exApi("delete", { id, group: groupId });
+        toast("✓ המבחן נמחק מסמארט סקול");
+        delete ex.lists[groupId]; sheetGuard = null; closeSheet(); loadExams();
+      } catch (e) { toast(e.message, true); delBtn.disabled = false; delBtn.textContent = "מחיקה"; }
+    } } }, icon("trash"), " מחיקה");
+    const sub = [exDate(T.date), T.typeName, T.weight !== "" ? `משקל ${T.weight}%` : "", T.topic && T.topic !== T.title ? T.topic : ""].filter(Boolean).join(" · ");
+    openSheet(T.title || "מבחן", sub, h("div", null,
+      h("div.students-head", null, h("h3", null, "תלמידים"), h("span.muted", null, `ציון ${T.min}–${T.max} · Enter עובר לתלמיד הבא`)),
+      T.students.length ? list : h("div.empty-state", null, "לא נמצאו תלמידים בקבוצה")), [delBtn, info, saveBtn]);
+    sheetGuard = () => !dirty() || confirm("יש ציונים שלא נשמרו. לסגור בלי לשמור?");
+    paintInfo();
   }
 
   async function loadSummary() {

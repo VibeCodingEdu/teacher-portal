@@ -1050,14 +1050,16 @@
     sum: "<rect class=\"f\" x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\" rx=\"4.5\"/><rect x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\" rx=\"4.5\"/><path d=\"M8 16.5v-3M12 16.5v-9M16 16.5v-5.5\"/>",
     out: "<path d=\"M12 3.5v7.5\"/><path d=\"M7.2 6.4a7.6 7.6 0 1 0 9.6 0\"/>",
     tt: "<circle class=\"f\" cx=\"12\" cy=\"12\" r=\"8.6\"/><circle cx=\"12\" cy=\"12\" r=\"8.6\"/><path d=\"M12 7.4V12l3.1 2\"/>",
+    exams: "<path class=\"f\" d=\"M6 3.5h9l3.5 3.5v13.5H6z\"/><path d=\"M6 3.5h9l3.5 3.5v13.5H6z\"/><path d=\"M15 3.5V7h3.5\"/><path d=\"m9 13 2 2 4-4.5\"/>",
     staff: "<circle class=\"f\" cx=\"9\" cy=\"8\" r=\"3.3\"/><circle cx=\"9\" cy=\"8\" r=\"3.3\"/><path d=\"M2.8 19.6c.5-3.3 2.8-5.1 6.2-5.1s5.7 1.8 6.2 5.1\"/><path d=\"M15.6 4.9a3.3 3.3 0 0 1 0 6.2M17.6 14.7c2 .5 3.2 2.1 3.6 4.9\"/>",
   };
 
   const tabIcon = k => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.innerHTML = TAB_ICON[k] || ""; return s; };
   function tabsBar(active) {
-    $("#main").classList.toggle("wide", active === "diary" || active === "sum" || active === "duty" && diaryOn || active === "tt");
+    $("#main").classList.toggle("wide", active === "diary" || active === "sum" || active === "exams" || active === "duty" && diaryOn || active === "tt");
     const nav = h("nav.tabs.main", { role: "tablist" }, (office ? [["staff", "היעדרויות", showStaff], ["tt", "מערכת שעות", showTT], ["fills", "מילוי מקום", showFills], ["duty", "תורני חצר", showDuty]]
       : [...(diaryOn ? [["diary", "יומן כיתה", () => showDiary()]] : []), ["abs", "היעדרויות", showHome], ["fills", "מילוי מקום", showFills],
+         ...(diaryOn ? [["exams", "מבחנים", () => showDiary("exams")]] : []),
          ...(diaryOn ? [["duty", "חצר", () => showDiary("duty")]] : []),
          ...(diaryOn ? [["sum", "תמונת מצב", () => showDiary("sum")]] : []),
          ...(diaryOn && matchMedia("(max-width: 760px)").matches ? [["out", "ניתוק", () => showDiary("out")]] : [])]).map(([k, t, fn]) =>
@@ -1504,7 +1506,7 @@
     $("#main").classList.add("wide");
     const dev = new URLSearchParams(location.search);            // local testing: a card and a bot address given in the address
     const src = "diary/index.html" + (dev.get("dt") ? "?" + new URLSearchParams({ bot: dev.get("bot") || "", dt: dev.get("dt") }) : "") + (go ? "#" + go : "");
-    put($("#main"), tabsBar(go === "sum" || go === "duty" ? go : "diary"),
+    put($("#main"), tabsBar(go === "sum" || go === "duty" || go === "exams" ? go : "diary"),
       DEMO && !dev.get("dt") ? h("div.empty", null, "היומן האישי לא זמין במצב הדגמה.")
         : h("iframe.dy-frame", { src, title: "יומן כיתה", loading: "eager" }));
   }
