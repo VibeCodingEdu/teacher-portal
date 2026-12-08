@@ -1748,3 +1748,5 @@ button.fw-tile { cursor: pointer; } button.fw-tile:hover, button.fw-tile:focus-v
 .fw-subj > summary > span { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fw-subj > summary > small { color: var(--muted); font-weight: 400; white-space: nowrap; }
 @media (max-width: 760px) { .fw-subj > summary { grid-template-columns: 1fr auto; } .fw-subj > summary > span { grid-column: 1 / -1; grid-row: 2; } }
+.fw-scroll { max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
+@media print { .fw-scroll { max-height: none; } }
