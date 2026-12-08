@@ -158,6 +158,7 @@
     if (u.pathname === "/api/dashboard") return prCall("dashboard", { from: q.get("from"), to: q.get("to") });
     if (u.pathname === "/api/summary/options") return prCall("sumOptions");
     if (u.pathname === "/api/summary" && post) return prCall("sum", { objects: opts.body.objects, division: opts.body.division, dates: opts.body.dates, what: opts.body.what });
+    if (u.pathname === "/api/reports") return prCall(q.get("what"), { from: q.get("from"), to: q.get("to") });
     if (u.pathname === "/api/calendar") return prCall("calendar");
     if (u.pathname === "/api/prefs") return post ? prCall("prefsSet", { prefs: opts.body.prefs }) : prCall("prefsGet");
     throw new Error("זה לא זמין כאן");
@@ -361,7 +362,7 @@
 
   function showView(v) {
     document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.dataset.view === v));
-    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty", "today", "limits"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
+    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty", "exams", "today", "limits", "fill", "att", "taught"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
     if (v === "fills") loadFills();
     if (v === "absences") loadAbsences();
     if (v === "tt") loadTT();
@@ -370,6 +371,10 @@
     if (v === "duty") loadDuty();
     if (v === "today") loadToday();
     if (v === "limits") loadLimits();
+    if (v === "fill") loadFill();
+    if (v === "att") loadAtt();
+    if (v === "taught") loadTaught();
+    if (v === "exams") loadExams();
   }
 
   /** "מי תורן חצר": the whole table, by day, by hour or by week. */
@@ -378,6 +383,141 @@
     out.replaceChildren(loading("טוען את לוח התורנות…"));
     try { const r = await api("/api/duty"); $("#view-duty h1").textContent = r.mine ? "התורנויות שלי בחצר" : "מי תורן חצר"; if (r.mine) DutyUI.mine(out, r); else DutyUI.view(out, r, { admin: () => api("/api/admin"), save: (op, p) => api("/api/admin", { method: "POST", body: { op, ...p } }) }); }
     catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
+  }
+
+  // ── מבחנים: tests and grades, written to סמארט סקול (see exams.py in the bot) ─────
+  //    A test is created without showing it to parents and students; every save is read back.
+  const ex = { opt: null, group: localStorage.getItem("exGroup") || "", lists: {} };
+  const exApi = (what, p = {}) => what === "options" || what === "list" || what === "get"
+    ? api(`/api/exams?${new URLSearchParams({ what, ...p })}`)
+    : api("/api/exams", { method: "POST", body: { what, ...p } });
+  function exDate(s) {
+    if (!s) return "";
+    const x = hebParts(parseISO(s));
+    return x ? `${dayName(s)} ${x.day} ${x.month} · ${dm(s)}` : `${dayName(s)} ${dm(s)}`;
+  }
+
+  async function loadExams() {
+    const bar = $("#examsBar"), out = $("#examsOut");
+    if (!ex.opt) {
+      out.replaceChildren(loading("טוען את הקבוצות שלך…"));
+      try { ex.opt = await exApi("options"); }
+      catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); return; }
+    }
+    const groups = ex.opt.groups || [];
+    if (!groups.length) { bar.replaceChildren(); out.replaceChildren(h("div.empty-state", null, "לא נמצאו קבוצות לימוד שלך בסמארט סקול.")); return; }
+    if (!groups.some(g => g.id === ex.group)) ex.group = groups[0].id;
+    const sel = h("select.ex-group", { "aria-label": "קבוצה", on: { change: () => { ex.group = sel.value; localStorage.setItem("exGroup", ex.group); loadExams(); } } },
+      groups.map(g => h("option", { value: g.id, selected: g.id === ex.group }, g.name)));
+    bar.replaceChildren(sel, h("button.btn.primary", { type: "button", on: { click: () => openNewExam() } }, icon("plus"), " מבחן חדש"));
+    const cached = ex.lists[ex.group];
+    out.replaceChildren(cached ? examList(cached) : loading("טוען את המבחנים…"));
+    try { ex.lists[ex.group] = (await exApi("list", { group: ex.group })).tests || []; }
+    catch (err) { if (!cached) out.replaceChildren(h("div.empty-state", null, err.message)); return; }
+    out.replaceChildren(examList(ex.lists[ex.group]));
+  }
+
+  function examList(list) {
+    if (!list.length) return h("div.empty-state", null, "עוד אין מבחנים בקבוצה הזאת. ", h("button.btn.link", { type: "button", on: { click: () => openNewExam() } }, "מבחן חדש"));
+    return h("div.ex-list", null, list.map(t => h("button.ex-card", { type: "button", on: { click: () => openExam(t.id, ex.group) } },
+      h("div.ex-t", null, t.title || "מבחן"),
+      h("div.ex-m", null, exDate(t.date)),
+      t.topic && t.topic !== t.title ? h("div.ex-topic", null, t.topic) : null)));
+  }
+
+  function openNewExam() {
+    const o = ex.opt || { groups: [], types: [], weight: "1" };
+    let day = todayISO();
+    const title = h("input", { type: "text", maxlength: 80, placeholder: "למשל: מבחן בשברים" });
+    const group = h("select", null, o.groups.map(g => h("option", { value: g.id, selected: g.id === ex.group }, g.name)));
+    const type = h("select", null, o.types.map(t => h("option", { value: t.id, selected: t.id === "5" }, t.name)));
+    const topic = h("input", { type: "text", maxlength: 80, placeholder: "לא חובה" });
+    const err = h("p.error");
+    const go = h("button.btn.primary", { type: "button", on: { click: async () => {
+      err.textContent = "";
+      if (!title.value.trim()) { err.textContent = "חובה לכתוב שם למבחן"; title.focus(); return; }
+      go.disabled = true; go.textContent = "שומר בסמארט סקול…";
+      try {
+        const r = await exApi("create", { draft: { title: title.value.trim(), group: group.value, date: day, type: type.value, topic: topic.value.trim() } });
+        ex.group = group.value; localStorage.setItem("exGroup", ex.group); delete ex.lists[ex.group];
+        toast("✓ המבחן נשמר בסמארט סקול. אפשר להזין ציונים");
+        sheetGuard = null;
+        openExam(r.id, group.value, r.test);
+        loadExams();
+      } catch (e) { err.textContent = e.message; go.disabled = false; go.textContent = "שמירה והזנת ציונים"; }
+    } } }, "שמירה והזנת ציונים");
+    openSheet("מבחן חדש", "יישמר בסמארט סקול, בלי חשיפה להורים ולתלמידים", h("div", null,
+      h("div.field", null, h("label", null, "שם המבחן"), title),
+      h("div.field", null, h("label", null, "קבוצה"), group),
+      h("div.field", null, h("div.label", null, "תאריך"), datePicker({ value: day, onPick: v => { day = v; } })),
+      h("div.field", null, h("label", null, "סוג"), type),
+      h("div.field", null, h("label", null, "נושא"), topic),
+      err), [go]);
+    sheetGuard = () => !title.value.trim() || confirm("המבחן עוד לא נשמר. לסגור?");
+    setTimeout(() => title.focus(), 250);
+  }
+
+  async function openExam(id, groupId, preload) {
+    openSheet("ציונים", "", loading("פותח את המבחן…"));
+    let T = preload;
+    if (!T) {
+      try { T = (await exApi("get", { id })).test; }
+      catch (err) { openSheet("ציונים", "", h("div.empty-state", null, err.message)); return; }
+    }
+    const rows = new Map();     // key -> {grade, comment, start}
+    const list = h("div.ex-students");
+    const info = h("span.muted");
+    const dirty = () => [...rows.values()].some(r => r.grade.value.trim() !== r.g0 || r.comment.value.trim() !== r.c0);
+    const paintInfo = () => {
+      const filled = [...rows.values()].filter(r => r.grade.value.trim() !== "").length;
+      info.textContent = `${filled} מתוך ${rows.size} עם ציון` + (dirty() ? " · יש שינויים" : "");
+    };
+    for (const s of T.students) {
+      const grade = h("input.ex-grade", { type: "text", inputmode: "numeric", pattern: "[0-9]*", maxlength: 3, autocomplete: "off", value: s.grade, "aria-label": `ציון ל${s.name}`,
+        on: { beforeinput: e => { if (e.data && /\D/.test(e.data)) e.preventDefault(); },        // digits only, also when pasting
+              input: e => { const v = e.target.value.replace(/\D/g, ""); if (v !== e.target.value) e.target.value = v; paintInfo(); },
+              focus: e => e.target.select() } });
+      const comment = h("input.ex-com", { type: "text", maxlength: 600, value: s.comment, placeholder: "הערה (לא חובה)", "aria-label": `הערה ל${s.name}`, on: { input: paintInfo } });
+      grade.addEventListener("keydown", e => {   // Enter jumps to the next student's grade
+        if (e.key !== "Enter") return; e.preventDefault();
+        const all = [...list.querySelectorAll(".ex-grade")], i = all.indexOf(grade);
+        if (all[i + 1]) all[i + 1].focus(); else saveBtn.focus();
+      });
+      rows.set(s.k, { grade, comment, g0: s.grade || "", c0: (s.comment || "").trim() });
+      list.append(h("div.ex-st", null, h("div.ex-name", null, s.name, s.cls ? h("small", null, s.cls) : null), grade, comment));
+    }
+    const saveBtn = h("button.btn.primary", { type: "button", on: { click: async () => {
+      const send = {};
+      for (const [k, r] of rows) {
+        const g = r.grade.value.trim(), c = r.comment.value.trim();
+        if (g === r.g0 && c === r.c0) continue;
+        if (g !== "" && (!/^\d{1,3}$/.test(g) || +g < T.min || +g > T.max)) { toast(`ציון ${g} לא בטווח ${T.min}–${T.max}`, true); r.grade.focus(); return; }
+        send[k] = { grade: g, comment: c };
+      }
+      if (!Object.keys(send).length) { toast("אין שינויים לשמור"); return; }
+      saveBtn.disabled = true; saveBtn.textContent = "שומר בסמארט סקול…";
+      try {
+        const res = await exApi("grades", { id, grades: send });
+        if (res.missed && res.missed.length) toast("לא נשמר אצל: " + res.missed.join(", ") + ". בדוק בסמארט סקול", true);
+        else toast("✓ הציונים נשמרו בסמארט סקול");
+        sheetGuard = null; closeSheet();
+      } catch (e) { toast(e.refused ? "לא נשמר: " + e.message : e.message, true); saveBtn.disabled = false; saveBtn.textContent = "שמירה"; }
+    } } }, "שמירה");
+    const delBtn = h("button.btn.ghost.danger", { type: "button", on: { click: async () => {
+      if (!confirm(`למחוק את "${T.title}" ואת כל הציונים שלו מסמארט סקול?\nאי אפשר לשחזר.`)) return;
+      delBtn.disabled = true; delBtn.textContent = "מוחק…";
+      try {
+        await exApi("delete", { id, group: groupId });
+        toast("✓ המבחן נמחק מסמארט סקול");
+        delete ex.lists[groupId]; sheetGuard = null; closeSheet(); loadExams();
+      } catch (e) { toast(e.message, true); delBtn.disabled = false; delBtn.textContent = "מחיקה"; }
+    } } }, icon("trash"), " מחיקה");
+    const sub = [exDate(T.date), T.typeName, T.topic && T.topic !== T.title ? T.topic : ""].filter(Boolean).join(" · ");
+    openSheet(T.title || "מבחן", sub, h("div", null,
+      h("div.students-head", null, h("h3", null, "תלמידים"), h("span.muted", null, `ציון ${T.min}–${T.max} · Enter עובר לתלמיד הבא`)),
+      T.students.length ? list : h("div.empty-state", null, "לא נמצאו תלמידים בקבוצה")), [delBtn, info, saveBtn]);
+    sheetGuard = () => !dirty() || confirm("יש ציונים שלא נשמרו. לסגור בלי לשמור?");
+    paintInfo();
   }
 
   async function loadSummary() {
@@ -2639,8 +2779,12 @@
       b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg><span class="t-full">${t}</span><span class="t-short">${t}</span>`; return b; };
     bar.prepend(mk("today", "היום", '<circle cx="12" cy="12" r="8.6"/><path d="M12 7.4V12l3.1 2"/>'));
     bar.append(mk("limits", "הגדרות", '<path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/>'));
+    const limits = bar.lastElementChild;
+    bar.insertBefore(mk("fill", "יומנים", '<path d="M5 4h11l3 3v13H5zM8.5 13l2.5 2.5 4.5-5"/>'), limits);
+    bar.insertBefore(mk("att", "נוכחות", '<circle cx="9" cy="8" r="3.4"/><path d="M3 20c.7-3.6 3-5.4 6-5.4s5.3 1.8 6 5.4M15.5 11.5l2 2 3.5-4"/>'), limits);
+    bar.insertBefore(mk("taught", "שיעורים", '<path d="M4 5.5c3-1.3 5.5-.8 8 1 2.5-1.8 5-2.3 8-1V19c-3-1.3-5.5-.8-8 1-2.5-1.8-5-2.3-8-1zM12 6.5V20"/>'), limits);
     const main = $("#view-dash").parentElement;
-    for (const [v, t] of [["today", "היום"], ["limits", "הגדרות"]]) {
+    for (const [v, t] of [["today", "היום"], ["fill", "מילוי יומנים"], ["att", "היעדרויות ואיחורים"], ["taught", "מה נלמד"], ["limits", "הגדרות"]]) {
       main.append(h("section.view.hidden", { id: "view-" + v }, h("h1.week-title", null, t), h("div", { id: v + "Out" })));
     }
   }
@@ -2701,6 +2845,97 @@
         }));
       out.replaceChildren(card);
     } catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
+  }
+  // ── three school reports (read-only): diary filling, lesson events, what was taught ──
+  const RP = { fill: "week", att: "week", day: null, cls: "", seq: 0 };
+  const rpHe = iso => { const d = new Date(iso + "T12:00:00");
+    try { return new Intl.DateTimeFormat("he-IL-u-ca-hebrew", { day: "numeric", month: "long" }).formatToParts(d).map(p => p.type === "day" ? gematria(+p.value) : p.value).join(""); }
+    catch (e) { return iso; } };
+  function gematria(n) { const o = ["", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט"], t = ["", "י", "כ", "ל"];
+    const s = n === 15 ? "טו" : n === 16 ? "טז" : t[Math.floor(n / 10)] + o[n % 10];
+    return s.length > 1 ? s.slice(0, -1) + "״" + s.slice(-1) : s + "׳"; }
+  const rpDate = iso => `${rpHe(iso)} (${+iso.slice(8)}.${+iso.slice(5, 7)})`;
+  function rpRange(k) {
+    const t = new Date(), a = new Date(t);
+    if (k === "week") a.setDate(t.getDate() - t.getDay());
+    if (k === "month") a.setDate(1);
+    if (k === "year") { a.setFullYear(t.getMonth() >= 8 ? t.getFullYear() : t.getFullYear() - 1, 8, 1); }
+    return [pxIso(a), pxIso(t)];
+  }
+  const rpSeg = (items, cur, pick) => h("div.seg-scroll", { style: "margin-bottom:12px" }, h("div.seg", null,
+    items.map(([k, t]) => h("button" + (k === cur ? ".on" : ""), { type: "button", on: { click: () => pick(k) } }, t))));
+  const rpStat = (n, t) => h("div.stat", null, h("b", null, n), h("span", null, t));
+  const rpCard = (title, ...kids) => h("section.sm-card.wide", null, h("div.sm-th", null, h("h3", null, title)), ...kids);
+  const rpEmpty = t => h("div.muted", null, t);
+  function rpTable(head, rows) {   // rows: { cells, detail() }
+    const body = h("tbody");
+    for (const r of rows) {
+      let open = null;
+      const toggle = () => { if (open) { open.remove(); open = null; } else if (r.detail) { open = h("tr", null, h("td", { colspan: head.length }, r.detail())); tr.after(open); } tr.classList.toggle("open", !!open); };
+      const tr = h("tr", { tabindex: "0", on: { click: toggle, keydown: e => { if (e.key === "Enter") toggle(); } } }, r.cells.map(c => h("td" + (c === 0 ? ".zero" : ""), null, String(c))));
+      body.append(tr);
+    }
+    return h("div", { style: "overflow-x:auto" }, h("table.sm-table", { style: "min-width:0" }, h("thead", null, h("tr", null, head.map(x => h("th", null, x)))), body));
+  }
+  async function rpRun(out, text, url, draw) {
+    const mine = ++RP.seq;
+    out.replaceChildren(loading(text));
+    try { const D = await api(url); if (mine === RP.seq) out.replaceChildren(...draw(D)); }
+    catch (err) { if (mine === RP.seq) out.replaceChildren(h("div.empty-state", null, err.message)); }
+  }
+  function loadFill() {
+    const box = $("#fillOut"), out = h("div");
+    const [a, b] = rpRange(RP.fill);
+    box.replaceChildren(rpSeg([["today", "היום"], ["week", "השבוע"], ["month", "החודש"]], RP.fill, k => { RP.fill = k; loadFill(); }), out);
+    rpRun(out, "קורא את דוח מילוי היומנים…", `/api/reports?what=fill&from=${a}&to=${b}`, D => {
+      const done = D.teachers.reduce((s, t) => s + t.done, 0), miss = D.teachers.reduce((s, t) => s + t.missing.length, 0), all = done + miss;
+      const rows = D.teachers.map(t => ({ cells: [t.t, Math.round(t.done / (t.done + t.missing.length) * 100) + "%", t.missing.length, t.done + t.missing.length],
+        detail: t.missing.length ? () => h("div", null, t.missing.map(x => h("div.sm-row", null, `${rpDate(x.d)} · שעה ${x.h} · ${x.g}`))) : () => rpEmpty("הכול מולא") }));
+      return [h("div.sm-stats", null, rpStat(all ? Math.round(done / all * 100) + "%" : "–", "מולאו"), rpStat(miss, "שיעורים לא מולאו"), rpStat(D.teachers.filter(t => t.missing.length).length, "מורים עם חוסר")),
+        rpCard("לפי מורה", rows.length ? rpTable(["מורה", "מולאו", "חסרים", "שיעורים"], rows) : rpEmpty("אין שיעורים בתקופה הזו"),
+          D.skipped.length ? h("div.muted", { style: "margin-top:8px" }, "ימים שלא נספרו (אין לימודים או שאיש לא מילא): " + D.skipped.map(rpDate).join(", ")) : null)];
+    });
+  }
+  const RP_KINDS = [["חיסור", "חיסורים"], ["איחור", "איחורים"], ["הפרעה", "הפרעות"], ["אי הבאת ציוד", "ציוד"], ["אי הכנת ש.ב", "ש.ב"], ["חיזוק חיובי", "חיזוקים"]];
+  function loadAtt() {
+    const box = $("#attOut"), out = h("div");
+    const [a, b] = rpRange(RP.att);
+    box.replaceChildren(rpSeg([["today", "היום"], ["week", "השבוע"], ["month", "החודש"], ["year", "השנה"]], RP.att, k => { RP.att = k; loadAtt(); }), out);
+    rpRun(out, "קורא את אירועי השיעור…", `/api/reports?what=events&from=${a}&to=${b}`, D => {
+      const wrap = h("div");
+      const paint = () => {
+        const classes = [...new Set(D.events.map(e => e.c))].sort((x, y) => x.localeCompare(y, "he"));
+        if (!classes.includes(RP.cls)) RP.cls = "";
+        const ev = D.events.filter(e => !RP.cls || e.c === RP.cls);
+        const count = (list, k) => list.filter(e => e.t === k).length;
+        const by = {};
+        for (const e of ev) (by[e.s + "|" + e.c] = by[e.s + "|" + e.c] || []).push(e);
+        const rows = Object.values(by).map(l => ({ l, a: count(l, "חיסור"), i: count(l, "איחור") }))
+          .sort((x, y) => y.a - x.a || y.i - x.i || x.l[0].s.localeCompare(y.l[0].s, "he"))
+          .map(r => ({ cells: [r.l[0].s, r.l[0].c, r.a, r.i, r.l.length - r.a - r.i - count(r.l, "חיזוק חיובי"), count(r.l, "חיזוק חיובי")],
+            detail: () => h("div", null, r.l.slice().sort((x, y) => y.d.localeCompare(x.d) || y.h - x.h).map(e =>
+              h("div.sm-row", null, `${rpDate(e.d)} · שעה ${e.h} · ${e.t}${e.j ? " (מוצדק)" : ""} · ${e.m} · ${e.u}${e.note ? " · " + e.note : ""}`))) }));
+        wrap.replaceChildren(rpSeg([["", "כל הכיתות"], ...classes.map(c => [c, c])], RP.cls, c => { RP.cls = c; paint(); }),
+          h("div.sm-stats", null, RP_KINDS.map(([k, t]) => rpStat(count(ev, k), t))),
+          rpCard("לפי תלמיד", rows.length ? rpTable(["תלמיד", "כיתה", "חיסורים", "איחורים", "אחר", "חיזוקים"], rows) : rpEmpty("אין אירועים בתקופה הזו")));
+      };
+      paint();
+      return [wrap];
+    });
+  }
+  function loadTaught() {
+    const box = $("#taughtOut"), out = h("div");
+    if (!RP.day) RP.day = pxIso(new Date());
+    const pick = h("input", { type: "date", value: RP.day, max: pxIso(new Date()), "aria-label": "תאריך", on: { change: e => { if (e.target.value) { RP.day = e.target.value; loadTaught(); } } } });
+    box.replaceChildren(h("div", { style: "display:flex;gap:10px;align-items:center;margin-bottom:12px" }, pick, h("b", null, rpHe(RP.day))), out);
+    rpRun(out, "קורא את נושאי השיעורים…", `/api/reports?what=taught&from=${RP.day}`, D => {
+      const by = {};
+      for (const x of D.lessons) (by[x.t] = by[x.t] || []).push(x);
+      const cards = Object.entries(by).map(([t, l]) => rpCard(t, l.map(x => h("div.sm-row", null,
+        h("div", null, h("b", null, `שעה ${x.h} · ${x.m} · ${x.c}`), x.held && x.held !== "כן" ? " · לא התקיים" : ""),
+        h("div", null, x.topic || "—"), x.hw ? h("div.muted", null, "שיעורי בית: " + x.hw) : null))));
+      return cards.length ? cards : [h("div.empty-state", null, "לא דווחו שיעורים בתאריך הזה")];
+    });
   }
   window.PX_LOAD = async () => { const P = await pxPrefs(); sm.pct = P.studentPct; window.PX_N = P.studentEvents; };
   let pxT;
