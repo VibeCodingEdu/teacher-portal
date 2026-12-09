@@ -1781,3 +1781,22 @@ button.fw-tile { cursor: pointer; } button.fw-tile:hover, button.fw-tile:focus-v
 .px-menu { background: #fff; }
 :root[data-theme="dark"] .px-menu { background: #1a2340; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .px-menu { background: #1a2340; } }
+
+.px-ask { position: fixed; inset: 0; z-index: 130; background: rgba(8, 14, 30, .5); display: grid; place-items: center; padding: 16px; }
+.px-ask-card { width: min(340px, 100%); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 18px; padding: 20px; box-shadow: 0 24px 50px -16px rgba(8, 14, 30, .6); }
+.px-ask-card p { margin: 0 0 16px; font-weight: 700; font-size: 17px; }
+.px-ask-btns { display: flex; gap: 10px; }
+.px-ask-btns .btn { flex: 1; }
+.px-ask .px-danger { background: #d92d3f; color: #fff; border-color: transparent; }
+@media print { .px-ask { display: none !important; } }
+
+.px-al > header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .px-al > header h3 { margin: 0; } .px-al > header small { color: var(--muted); }
+.px-al-toggle { margin-inline-start: auto; } .px-al.shut .px-al-body { display: none; } .px-al.shut > header { margin-bottom: 0; }
+.px-al-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: stretch; } .px-al-row.seen { opacity: .6; }
+.px-seen { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 12px; padding: 0 14px; font: inherit; font-weight: 700; cursor: pointer; min-height: 44px; }
+.px-showseen { margin-top: 10px; }
+@media print { .px-al-toggle, .px-seen, .px-showseen { display: none !important; } }
+
+.px-detail { margin-top: 6px; } .px-detail > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; padding: 14px 16px; margin-bottom: 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); font-weight: 800; font-size: 1.05rem; }
+.px-detail > summary::-webkit-details-marker { display: none; } .px-detail > summary::after { content: "‹"; margin-inline-start: auto; transition: transform .15s; } .px-detail[open] > summary::after { transform: rotate(-90deg); }
+.px-detail > .sm-card, .px-detail > .sm-grid { margin-bottom: 12px; }

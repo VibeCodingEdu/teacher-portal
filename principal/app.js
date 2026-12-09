@@ -794,7 +794,7 @@
     for (const e of ev) if (e.h) { const k = parseISO(e.d).getDay() + "-" + e.h; grid.set(k, (grid.get(k) || 0) + 1); gmax = Math.max(gmax, grid.get(k)); }
     const hrs = [...new Set(ev.filter(e => e.h).map(e => e.h))].sort((a, b) => a - b), days = [0, 1, 2, 3, 4, 5];
     const heat = h("section.sm-card", null, h("h3", null, "מתי זה קורה"),
-      hrs.length ? h("div.sm-heat", { style: `--cols:${days.length}` }, h("span"), days.map(d => h("span.hh", null, DAYS[d].slice(0, 3))),
+      hrs.length ? h("div.sm-heat", { style: `--cols:${days.length}` }, h("span"), days.map(d => h("span.hh", null, "יום " + "אבגדהוש"[d] + "׳")),
         hrs.flatMap(hr => [h("span.hh", null, `שעה ${hr}`), ...days.map(d => { const n = grid.get(d + "-" + hr) || 0;
           return h("span.hc", { title: `${DAYS[d]} שעה ${hr}: ${n}`, style: n ? `background:color-mix(in srgb, var(--danger) ${Math.round(18 + n / gmax * 72)}%, transparent)` : "" }, n || ""); })]))
         : h("div.muted", null, "אין נתוני שעה"));
@@ -1128,7 +1128,7 @@
     un.forEach(x => { const k = x.w + "-" + x.h; grid.set(k, (grid.get(k) || 0) + 1); gmax = Math.max(gmax, grid.get(k)); });
     const hrs = [...new Set(un.map(x => x.h))].sort((a, b) => a - b), dDays = [0, 1, 2, 3, 4, 5];
     const heat = h("section.sm-card", null, h("h3", null, `מתי נשארו שיעורים בלי ממלא מקום (${un.length})`),
-      hrs.length ? h("div.sm-heat", { style: `--cols:${dDays.length}` }, h("span"), dDays.map(d => h("span.hh", null, DAYS[d].slice(0, 3))),
+      hrs.length ? h("div.sm-heat", { style: `--cols:${dDays.length}` }, h("span"), dDays.map(d => h("span.hh", null, "יום " + "אבגדהוש"[d] + "׳")),
         hrs.flatMap(hr => [h("span.hh", null, `שעה ${hr}`), ...dDays.map(d => { const n = grid.get(d + "-" + hr) || 0;
           return h("span.hc", { title: `${DAYS[d]} שעה ${hr}: ${n}`, style: n ? `background:color-mix(in srgb, var(--danger) ${Math.round(18 + n / gmax * 72)}%, transparent)` : "" }, n || ""); })]))
         : h("div.muted", null, "כל השיעורים כוסו"));
@@ -1150,8 +1150,13 @@
       [clsCard, `${cnt(ll, "c").length} כיתות`], [subjCard, `${cnt(ll, "m").length} מקצועות`], [whoCard, `${tArr.length} מורים`]]) card.dataset.nav = t;
     const focus = db.focus ? h("div.db-focus", null, h("div", null, h("b", null, db.focus.title), h("small", null, `${dm(db.from)}–${dm(db.to)}`)),
       h("button.btn.primary", { type: "button", on: { click: () => { db.leave(); showView("today"); } } }, "חזרה להיום")) : "";
-    $("#dashOut").replaceChildren(focus, filters, stats, monthCard, h("div.sm-grid", null, reasonCard, wdCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard])), whoCard);   // the principal's page has no ranking of substitutes
-    if (db.focus && db.focus.go === "heat") { db.focus.go = ""; setTimeout(() => heat.scrollIntoView({ block: "center" }), 150); }
+    const detail = [monthCard, h("div.sm-grid", null, reasonCard, wdCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard]))];   // the principal's page has no ranking of substitutes
+    let more = null;
+    if (window.NO_COVER_RANK) {   // ניהולית: the list of teachers first, every other split folded under one heading
+      more = h("details.px-detail", { open: !!db.focus }, h("summary", null, "ניתוח מפורט"), ...detail);
+      $("#dashOut").replaceChildren(focus, filters, stats, whoCard, more);
+    } else $("#dashOut").replaceChildren(focus, filters, stats, ...detail, whoCard);
+    if (db.focus && db.focus.go === "heat") { db.focus.go = ""; if (more) more.open = true; setTimeout(() => heat.scrollIntoView({ block: "center" }), 150); }
   }
 
   // ── week ─────────────────────────────────────────────────────────────
@@ -2862,12 +2867,12 @@
     const out = [];
     const perT = {};
     for (const x of D.days) (perT[x.t] = perT[x.t] || new Set()).add(x.d);
-    for (const [t, s] of Object.entries(perT)) if (s.size >= P.teacherDays) out.push({ lvl: 2, t: `${t}: ${s.size} ימי היעדרות`, tab: "dash", f: { t } });
+    for (const [t, s] of Object.entries(perT)) if (s.size >= P.teacherDays) out.push({ lvl: 2, k: "t|" + t, n: s.size, t: `${t}: ${s.size} ימי היעדרות`, tab: "dash", f: { t } });
     const perC = {};
     for (const x of D.lessons) { const c = plainCls(objInfo({ label: x.l, group: true }).cls); if (c) perC[c] = (perC[c] || 0) + 1; }
-    for (const [c, n] of Object.entries(perC)) if (n >= P.classLoss) out.push({ lvl: 1, t: `כיתה ${c}: ${n} שיעורים בלי המורה`, tab: "dash", f: { c } });
+    for (const [c, n] of Object.entries(perC)) if (n >= P.classLoss) out.push({ lvl: 1, k: "c|" + c, n, t: `כיתה ${c}: ${n} שיעורים בלי המורה`, tab: "dash", f: { c } });
     const n = D.lessons.length, un = D.lessons.filter(x => !x.f).length, pc = n ? Math.round(un / n * 100) : 0;
-    if (n && pc >= P.uncovered) out.push({ lvl: 2, t: `${pc}% מהשיעורים שנפגעו לא מולאו (${un} מתוך ${n})`, tab: "dash", go: "heat" });
+    if (n && pc >= P.uncovered) out.push({ lvl: 2, k: "u", n: un, t: `${pc}% מהשיעורים שנפגעו בלי ממלא מקום (${un} מתוך ${n})`, tab: "dash", go: "heat" });
     return out.sort((a, b) => b.lvl - a.lvl);
   }
   /** An alert opens the overview on its own period, filtered to what it is about. */
@@ -2887,16 +2892,38 @@
         return { t: d.t, r: d.r || "ללא סיבה", ls, un: ls.filter(x => !x.f).length };
       });
       const person = p => h("div.px-person", null, h("div.px-who", null, h("button.fw-name", { type: "button", title: "לפני שיחה עם מורה", on: { click: () => fwTeacher(p.t) } }, p.t), h("span.dchip", { style: `--c:${rColor(p.r)}` }, p.r)),
-        h("div.px-hours", null, p.ls.length ? p.ls.map(x => h("span" + (x.f ? ".ok" : ".no"), null, h("b", null, `שעה ${x.h}`), h("small", null, `${plainCls(objInfo({ label: x.l, group: true }).cls) || x.l} · ${x.f ? "מולא" : "ללא מילוי"}`)))
+        h("div.px-hours", null, p.ls.length ? p.ls.map(x => h("span" + (x.f ? ".ok" : ".no"), null, h("b", null, `שעה ${x.h}`), h("small", null, `${plainCls(objInfo({ label: x.l, group: true }).cls) || x.l} · ${x.f ? "יש ממלא מקום" : "אין ממלא מקום"}`)))
           : h("small.muted", null, "ללא שיעורים")));
       const al = pxAlerts(W, P);
-      const alertCard = rdCard("חריגות", span.per === "custom" ? rdSpanName(span) : RD_SPAN.find(x => x[0] === span.per)[1],
-        al.length ? h("div.px-alerts", null, al.map(a => h("button" + (a.lvl > 1 ? ".hi" : ""), { type: "button", on: { click: () => pxOpenAlert(a, from, to) } }, h("i"), h("span", null, a.t), h("em", null, "‹"))))
-          : h("div.muted", null, "אין חריגות לפי הספים שהוגדרו"));
+      const seen = () => (PX.prefs.seen = PX.prefs.seen || {});
+      const hidden = a => seen()[a.k] >= a.n;
+      let showSeen = false, shut = true;
+      try { shut = localStorage.getItem("px_al_open") !== "1"; } catch (e) {}
+      const mark = (a, on) => { if (on) seen()[a.k] = a.n; else delete seen()[a.k]; paintAl();
+        api("/api/prefs", { method: "POST", body: { prefs: PX.prefs } }).then(r => { if (r.prefs && r.prefs.seen) PX.prefs.seen = r.prefs.seen; }).catch(e => toast(e.message, true)); };
+      const spanName = span.per === "custom" ? rdSpanName(span) : RD_SPAN.find(x => x[0] === span.per)[1];
+      const alBody = h("div.px-al-body"), alCount = h("small"), alToggle = h("button.btn.ghost.small.px-al-toggle", { type: "button", "aria-expanded": String(!shut) });
+      const alCard = h("section.rd-card.px-al" + (shut ? ".shut" : ""), null, h("header", null, h("h3", null, "חריגות"), alCount, alToggle), alBody);
+      alToggle.addEventListener("click", () => { shut = !shut; alCard.classList.toggle("shut", shut); alToggle.setAttribute("aria-expanded", String(!shut)); alToggle.textContent = shut ? "הרחבה" : "הקטנה";
+        try { localStorage.setItem("px_al_open", shut ? "0" : "1"); } catch (e) {} });
+      alToggle.textContent = shut ? "הרחבה" : "הקטנה";
+      function paintAl() {
+        const live = al.filter(a => !hidden(a)), gone = al.filter(hidden);
+        alCount.textContent = `${live.length} · ${spanName}`;
+        const row = (a, isHidden) => h("div.px-al-row" + (isHidden ? ".seen" : ""), null,
+          h("button" + (a.lvl > 1 ? ".hi" : ""), { type: "button", on: { click: () => pxOpenAlert(a, from, to) } }, h("i"), h("span", null, a.t), h("em", null, "‹")),
+          h("button.px-seen", { type: "button", "aria-label": (isHidden ? "החזרה: " : "ראיתי: ") + a.t, on: { click: () => mark(a, !isHidden) } }, isHidden ? "החזרה" : "ראיתי"));
+        alBody.replaceChildren(
+          live.length ? h("div.px-alerts", null, live.map(a => row(a, false))) : h("div.muted", null, al.length ? "אין חריגות פתוחות" : "אין חריגות לפי הספים שהוגדרו"),
+          gone.length ? h("button.btn.ghost.small.px-showseen", { type: "button", on: { click: () => { showSeen = !showSeen; paintAl(); } } }, showSeen ? "הסתרת מה שנראה" : `הצגת מה שנראה (${gone.length})`) : null,
+          gone.length && showSeen ? h("div.px-alerts", null, gone.map(a => row(a, true))) : null);
+      }
+      paintAl();
       const whoNow = rdCard("מי נעדר היום", `${people.length}`, people.length
-        ? sortable("today-who", people, [["מורה", p => p.t], ["שעות", p => p.ls.length], ["בלי מילוי", p => p.un]], list => h("div", null, list.map(person)), [0, 1])
+        ? sortable("today-who", people, [["מורה", p => p.t], ["שעות", p => p.ls.length], ["בלי ממלא מקום", p => p.un]], list => h("div", null, list.map(person)), [0, 1])
         : h("div.muted", null, "אף מורה לא נעדר היום"));
-      out.replaceChildren(fwMorning(T), h("div.rd-grid", null, whoNow, alertCard));
+      const M = fwMorning(T);
+      out.replaceChildren(M.hero, whoNow, M.tools, alCard);
     } catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
   }
   const PX_GROUPS = [
@@ -3375,9 +3402,9 @@
   const uiOn = id => !(pxUi().off || []).some(x => x === id || x === UI_OLD[id]);
   const PX_TABS = [["dash", "צוות"], ["sum", "תלמידים"], ["follow", "מעקב"], ["fill", "יומנים"], ["att", "נוכחות"], ["taught", "שיעורים"]];
   const PX_PARTS = {     // screen -> the blocks that can be hidden, by their own titles
-    today: ["חריגות", "מי נעדר היום"],
+    today: ["מורים נעדרים", "שיעורים בלי ממלא מקום", "תלמידים למעקב", "פתקים להיום", "מי נעדר היום", "לפני שיחה עם מורה", "כניסה לכיתה", "חריגות"],
     follow: [],
-    dash: ["מספרים", "לפי סיבה", "ימי היעדרות לאורך זמן", "לפי יום בשבוע", "מי נעדר הכי הרבה", "מתי נשארו שיעורים בלי ממלא מקום", "כיתות שנפגעו", "מקצועות שנפגעו"],
+    dash: ["מספרים", "ניתוח מפורט", "לפי סיבה", "ימי היעדרות לאורך זמן", "לפי יום בשבוע", "מי נעדר הכי הרבה", "מתי נשארו שיעורים בלי ממלא מקום", "כיתות שנפגעו", "מקצועות שנפגעו"],
     sum: ["לפי סוג אירוע", "לפי שבוע", "מתי זה קורה", "לפי כיתה", "לפי מקצוע", "לפי תלמיד"],
     fill: ["מספרים", "אחוז מילוי לאורך זמן", "דוחות שלא מולאו לפי כיתה", "פירוט"],
     att: ["מספרים", "חיסורים ואיחורים לאורך זמן", "אירועים לפי כיתה", "לפי שעה ביום", "לפי סוג אירוע", "פירוט"],
@@ -3405,8 +3432,8 @@
     for (const [v] of PX_SCREENS) {
       const view = $("#view-" + v);
       if (!view) continue;
-      view.querySelectorAll(".sm-card, .rd-card:not(details)").forEach(c => {
-        const t = c.querySelector("h3")?.textContent.trim() || "";
+      view.querySelectorAll(".sm-card, .rd-card:not(details), .fw-tool, .fw-tile, .px-detail").forEach(c => {
+        const t = (c.querySelector("h3, summary") || c.querySelector(":scope > span"))?.textContent.trim() || "";
         const part = PX_PARTS[v].find(p => t.startsWith(p));
         if (part) c.classList.toggle("hidden", !uiOn(v + "|" + part));
       });
@@ -3475,7 +3502,6 @@
       ["מתי משתמשים", "רגע לפני שמורה נכנס אליך."],
       ["מה יש בו", "ימי היעדרות, מילוי יומנים, אירועים בשיעורים וההערות עליהם, מבחנים, מה לימד ותזכורות שנשלחו."],
       ["תקופה", "השבוע, החודש, 30 יום, מתחילת השנה, או תאריכים לבחירה."],
-      ["פתקים", "פתק על המורה נשמר אצלך ואינו מודפס."],
     ]],
     classCard: ["כניסה לכיתה", [
       ["מתי משתמשים", "לפני ביקור בכיתה."],
@@ -3621,7 +3647,7 @@
         h("button.fw-check", { type: "button", "aria-label": n.done ? "ביטול טופל" : "טופל", "aria-pressed": String(!!n.done), on: { click: () => act({ act: "done", id: n.id }) } }, n.done ? "✓" : ""),
         h("div", null, h("span", null, n.text), h("small", null, [n.about, n.date ? rdShort(n.date) : ""].filter(Boolean).join(" · ")),
           n.done ? null : h("a.fw-gcal", { href: fwGcal(n), target: "_blank", rel: "noopener noreferrer" }, "הוספה ליומן גוגל")),
-        h("button.fw-x", { type: "button", "aria-label": "מחיקת הפתק", on: { click: () => { FW.gone.add(n.id); paint(); fwBadge(); pxUndo("הפתק נמחק", () => fwSet({ act: "del", id: n.id }).then(() => { FW.gone.delete(n.id); paint(); fwBadge(); changed && changed(); }).catch(e => { FW.gone.delete(n.id); paint(); fwBadge(); toast(e.message, true); }), () => { FW.gone.delete(n.id); paint(); fwBadge(); }); } } }, "×"));
+        h("button.fw-x", { type: "button", "aria-label": "מחיקת הפתק", on: { click: () => pxConfirm("למחוק את הפתק?", () => { FW.gone.add(n.id); paint(); fwBadge(); fwSet({ act: "del", id: n.id }).then(() => { FW.gone.delete(n.id); paint(); fwBadge(); changed && changed(); }).catch(e => { FW.gone.delete(n.id); paint(); fwBadge(); toast(e.message, true); }); }) } }, "×"));
       const text = h("input", { type: "text", maxlength: 400, placeholder: "פתק חדש…", "aria-label": "פתק חדש" });
       const when = fwWhen();
       const add = h("form.fw-add", { on: { submit: e => { e.preventDefault(); if (text.value.trim()) act({ act: "note", text: text.value, about: about || "", date: when.get() }); } } },
@@ -3899,15 +3925,14 @@
     rdGet("fill", fwBack(29), fwToday()).then(F => {
       for (const [el, list] of [[tt.pick, rdUniq(F.lessons, "t")], [tc.pick, rdUniq(F.lessons.map(x => ({ c: plainCls(x.c) })), "c")]]) { el.append(...list.map(v => h("option", { value: v }, v))); el.disabled = false; }
     }).catch(() => {});
-    return h("div", null,
+    return { tools: h("div.fw-tools", null, tt.el, tc.el), hero:
       h("section.fw-hero", null,
         h("header", null, h("div", null, h("h3", null, "סקירת בוקר"), h("small", null, rdLong(fwToday()))), fwHelpBtn("morning")),
         banners,
         h("div.fw-tiles", null,
-          tile("away" + (names.length ? " has" : ""), "מורים נעדרים", names.length, h("div.fw-names", null, names.map(t => h("button.fw-name", { type: "button", on: { click: () => fwTeacher(t) } }, t)))),
-          tile("open" + (un ? " has" : ""), "שיעורים בלי מילוי", un, h("small", null, `מתוך ${n} בלי המורה`)),
-          follow, notes)),
-      h("div.fw-tools", null, tt.el, tc.el));
+          tile("away" + (names.length ? " has" : ""), "מורים נעדרים", names.length),
+          tile("open" + (un ? " has" : ""), "שיעורים בלי ממלא מקום", un, h("small", null, `מתוך ${n} בלי המורה`)),
+          follow, notes)) };
   }
   // ── tests that already happened, inside "שיעורים" ──
   RD.exams = { per: "year", from: null, to: null, f: {}, by: "x", q: "", sort: null };
@@ -4007,7 +4032,7 @@
       return { t, num: el.dataset.nav || (rows ? `${rows} שורות` : ""), el };
     }).filter(p => p.t);
   }
-  const navGo = (view, title) => { const p = navParts(view).find(x => x.t === title); if (p) p.el.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const navGo = (view, title) => { const p = navParts(view).find(x => x.t === title); if (p) { const d = p.el.closest("details:not([open])"); if (d) d.open = true; p.el.scrollIntoView({ behavior: "smooth", block: "start" }); } };
   let navSheet = null;
   const navClose = () => { if (navSheet) { navSheet.remove(); navSheet = null; } };
   function navOpen(view) {
@@ -4129,7 +4154,21 @@
     box.append(bar);
   }
 
-  // ── export of a card sheet: Excel, Word, or Google Docs (through the clipboard) ──
+  /** A yes/no question before something is deleted. */
+  function pxConfirm(text, yes, label) {
+    const prev = document.activeElement;
+    const close = () => { box.remove(); document.removeEventListener("keydown", key, true); if (prev && prev.focus) prev.focus(); };
+    const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    const no = h("button.btn.ghost.small", { type: "button", on: { click: close } }, "לא");
+    const ok = h("button.btn.small.px-danger", { type: "button", on: { click: () => { close(); yes(); } } }, label || "כן, למחוק");
+    const box = h("div.px-ask", { role: "alertdialog", "aria-modal": "true", "aria-label": text, on: { click: e => { if (e.target === box) close(); } } },
+      h("div.px-ask-card", null, h("p", null, text), h("div.px-ask-btns", null, ok, no)));
+    document.body.append(box);
+    document.addEventListener("keydown", key, true);
+    no.focus();
+  }
+
+  // ── export of a card sheet: Excel or Word ──
   const pxText = el => el.textContent.replace(/\s+/g, " ").trim();
   /** What the sheet shows, as plain tables: {title, sub, kpis: [[name, value]], cards: [{title, note, rows: [[cell]]}]}. */
   function pxCollect(root, title) {
@@ -4246,13 +4285,7 @@
     const name = D => `${D.title}${D.sub ? " · " + D.sub : ""}`.replace(/[\/\\:*?"<>|]/g, " ");
     menu.append(
       item("אקסל", D => { pxSave(pxXlsx(D), name(D) + ".xlsx"); menu.classList.add("hidden"); }),
-      item("וורד", D => { pxSave(pxDocx(D), name(D) + ".docx"); menu.classList.add("hidden"); }),
-      item("שמירה ב־Google Docs", async D => {
-        await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([pxHtml(D)], { type: "text/html" }), "text/plain": new Blob([pxPlain(D)], { type: "text/plain" }) })]);
-        window.open("https://docs.google.com/document/create", "_blank", "noopener");
-        menu.replaceChildren(h("p", null, "המסמך הועתק. נפתח מסמך חדש ב־Google Docs: מדביקים בו (Ctrl+V, או הדבקה בנייד)."),
-          h("a", { href: "https://docs.google.com/document/create", target: "_blank", rel: "noopener noreferrer" }, "פתיחת מסמך חדש"));
-      }));
+      item("וורד", D => { pxSave(pxDocx(D), name(D) + ".docx"); menu.classList.add("hidden"); }));
     wrap.append(h("button.btn.ghost.small", { type: "button", "aria-haspopup": "menu", on: { click: open } }, "ייצוא"), menu);
     return wrap;
   }

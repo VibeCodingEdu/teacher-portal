@@ -770,7 +770,7 @@
     for (const e of ev) if (e.h) { const k = parseISO(e.d).getDay() + "-" + e.h; grid.set(k, (grid.get(k) || 0) + 1); gmax = Math.max(gmax, grid.get(k)); }
     const hrs = [...new Set(ev.filter(e => e.h).map(e => e.h))].sort((a, b) => a - b), days = [0, 1, 2, 3, 4, 5];
     const heat = h("section.sm-card", null, h("h3", null, "מתי זה קורה"),
-      hrs.length ? h("div.sm-heat", { style: `--cols:${days.length}` }, h("span"), days.map(d => h("span.hh", null, DAYS[d].slice(0, 3))),
+      hrs.length ? h("div.sm-heat", { style: `--cols:${days.length}` }, h("span"), days.map(d => h("span.hh", null, "יום " + "אבגדהוש"[d] + "׳")),
         hrs.flatMap(hr => [h("span.hh", null, `שעה ${hr}`), ...days.map(d => { const n = grid.get(d + "-" + hr) || 0;
           return h("span.hc", { title: `${DAYS[d]} שעה ${hr}: ${n}`, style: n ? `background:color-mix(in srgb, var(--danger) ${Math.round(18 + n / gmax * 72)}%, transparent)` : "" }, n || ""); })]))
         : h("div.muted", null, "אין נתוני שעה"));
@@ -1104,7 +1104,7 @@
     un.forEach(x => { const k = x.w + "-" + x.h; grid.set(k, (grid.get(k) || 0) + 1); gmax = Math.max(gmax, grid.get(k)); });
     const hrs = [...new Set(un.map(x => x.h))].sort((a, b) => a - b), dDays = [0, 1, 2, 3, 4, 5];
     const heat = h("section.sm-card", null, h("h3", null, `מתי נשארו שיעורים בלי ממלא מקום (${un.length})`),
-      hrs.length ? h("div.sm-heat", { style: `--cols:${dDays.length}` }, h("span"), dDays.map(d => h("span.hh", null, DAYS[d].slice(0, 3))),
+      hrs.length ? h("div.sm-heat", { style: `--cols:${dDays.length}` }, h("span"), dDays.map(d => h("span.hh", null, "יום " + "אבגדהוש"[d] + "׳")),
         hrs.flatMap(hr => [h("span.hh", null, `שעה ${hr}`), ...dDays.map(d => { const n = grid.get(d + "-" + hr) || 0;
           return h("span.hc", { title: `${DAYS[d]} שעה ${hr}: ${n}`, style: n ? `background:color-mix(in srgb, var(--danger) ${Math.round(18 + n / gmax * 72)}%, transparent)` : "" }, n || ""); })]))
         : h("div.muted", null, "כל השיעורים כוסו"));
@@ -1126,8 +1126,13 @@
       [clsCard, `${cnt(ll, "c").length} כיתות`], [subjCard, `${cnt(ll, "m").length} מקצועות`], [whoCard, `${tArr.length} מורים`]]) card.dataset.nav = t;
     const focus = db.focus ? h("div.db-focus", null, h("div", null, h("b", null, db.focus.title), h("small", null, `${dm(db.from)}–${dm(db.to)}`)),
       h("button.btn.primary", { type: "button", on: { click: () => { db.leave(); showView("today"); } } }, "חזרה להיום")) : "";
-    $("#dashOut").replaceChildren(focus, filters, stats, monthCard, h("div.sm-grid", null, reasonCard, wdCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard])), whoCard);   // the principal's page has no ranking of substitutes
-    if (db.focus && db.focus.go === "heat") { db.focus.go = ""; setTimeout(() => heat.scrollIntoView({ block: "center" }), 150); }
+    const detail = [monthCard, h("div.sm-grid", null, reasonCard, wdCard, heat, clsCard, subjCard, ...(window.NO_COVER_RANK ? [] : [coverCard]))];   // the principal's page has no ranking of substitutes
+    let more = null;
+    if (window.NO_COVER_RANK) {   // ניהולית: the list of teachers first, every other split folded under one heading
+      more = h("details.px-detail", { open: !!db.focus }, h("summary", null, "ניתוח מפורט"), ...detail);
+      $("#dashOut").replaceChildren(focus, filters, stats, whoCard, more);
+    } else $("#dashOut").replaceChildren(focus, filters, stats, ...detail, whoCard);
+    if (db.focus && db.focus.go === "heat") { db.focus.go = ""; if (more) more.open = true; setTimeout(() => heat.scrollIntoView({ block: "center" }), 150); }
   }
 
   // ── week ─────────────────────────────────────────────────────────────
