@@ -2913,10 +2913,10 @@
         const row = (a, isHidden) => h("div.px-al-row" + (isHidden ? ".seen" : ""), null,
           h("button" + (a.lvl > 1 ? ".hi" : ""), { type: "button", on: { click: () => pxOpenAlert(a, from, to) } }, h("i"), h("span", null, a.t), h("em", null, "‹")),
           h("button.px-seen", { type: "button", "aria-label": (isHidden ? "החזרה: " : "ראיתי: ") + a.t, on: { click: () => mark(a, !isHidden) } }, isHidden ? "החזרה" : "ראיתי"));
-        alBody.replaceChildren(
+        alBody.replaceChildren(...[
           live.length ? h("div.px-alerts", null, live.map(a => row(a, false))) : h("div.muted", null, al.length ? "אין חריגות פתוחות" : "אין חריגות לפי הספים שהוגדרו"),
           gone.length ? h("button.btn.ghost.small.px-showseen", { type: "button", on: { click: () => { showSeen = !showSeen; paintAl(); } } }, showSeen ? "הסתרת מה שנראה" : `הצגת מה שנראה (${gone.length})`) : null,
-          gone.length && showSeen ? h("div.px-alerts", null, gone.map(a => row(a, true))) : null);
+          gone.length && showSeen ? h("div.px-alerts", null, gone.map(a => row(a, true))) : null].filter(Boolean));
       }
       paintAl();
       const whoNow = rdCard("מי נעדר היום", `${people.length}`, people.length
