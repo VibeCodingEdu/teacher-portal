@@ -1499,6 +1499,7 @@ i.s1 { background: var(--rd-s1); } i.s2 { background: var(--rd-s2); }
 .rd-stamp { display: none; }
 .rd-modal { position: fixed; inset: 0; z-index: 90; background: rgba(8, 14, 30, .5); display: flex; justify-content: center; align-items: flex-start; padding: 20px 12px; overflow: auto; }
 .rd-sheet { width: min(900px, 100%); border-radius: 20px; padding: 18px; background: #f4f7fd; margin-bottom: 90px; }
+@media (max-width: 760px) { .rd-sheet { margin-bottom: calc(120px + env(safe-area-inset-bottom)); } .nav-sheet { padding-bottom: calc(24px + env(safe-area-inset-bottom)); } }
 :root[data-theme="dark"] .rd-sheet { background: #121a2e; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rd-sheet { background: #121a2e; } }
 .rd-sheet > header { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-bottom: 12px; }
@@ -1751,3 +1752,32 @@ button.fw-tile { cursor: pointer; } button.fw-tile:hover, button.fw-tile:focus-v
 .fw-scroll { max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
 @media print { .fw-scroll { max-height: none; } }
 .rd-set.rd-set-per { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+
+/* export menu, undo bar, windows on a phone, the smaller "תוכן המסך" */
+.px-exp { position: relative; display: inline-block; }
+.px-menu { position: absolute; z-index: 30; inset-inline-end: 0; top: calc(100% + 6px); min-width: 190px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 16px 36px -12px rgba(8, 14, 30, .5); }
+.px-menu.hidden { display: none; }
+.px-menu button { text-align: start; border: 0; background: transparent; padding: 10px 12px; border-radius: 10px; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; }
+.px-menu button:hover, .px-menu button:focus-visible { background: color-mix(in srgb, #2a62d9 12%, transparent); }
+.px-menu p { margin: 6px 10px; font-size: 13px; line-height: 1.45; max-width: 250px; } .px-menu a { padding: 8px 12px; font-weight: 700; color: #1d4fbf; }
+.px-undos { position: fixed; z-index: 120; inset-inline: 12px; bottom: calc(86px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.px-undo { pointer-events: auto; display: flex; gap: 14px; align-items: center; padding: 8px 8px 8px 16px; border-radius: 14px; background: #1c2540; color: #fff; font-weight: 600; box-shadow: 0 14px 30px -10px rgba(8, 14, 30, .7); }
+.px-undo button { border: 0; border-radius: 10px; background: rgba(255, 255, 255, .16); color: #ffd34d; font: inherit; font-weight: 800; padding: 7px 14px; cursor: pointer; }
+.rd-modal, .nav-veil { overscroll-behavior: contain; }
+.fw-fab { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.px-x { display: none; }
+@media print { .px-exp, .px-undos, .px-x { display: none !important; } }
+@media (max-width: 760px) {
+  .px-x { display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); font-size: 26px; line-height: 1; cursor: pointer; }
+  .px-shut { display: none !important; }
+  .rd-sheet > header, .nav-sheet > header { position: sticky; top: 0; z-index: 4; background: inherit; }
+  .rd-sheet > header { margin: -18px -18px 12px; padding: 12px 18px; border-radius: 20px 20px 0 0; }
+  .nav-sheet > header { margin: -16px -14px 12px; padding: 12px 14px; border-radius: 24px 24px 0 0; }
+  .nav-fab { padding: 0; width: 46px; height: 46px; justify-content: center; bottom: calc(78px + env(safe-area-inset-bottom)); transition: transform .22s, opacity .22s; }
+  .nav-fab span { display: none; }
+  .nav-fab.away { transform: scale(.72); opacity: .5; }
+  .px-menu { inset-inline-end: auto; inset-inline-start: 0; }
+}
+.px-menu { background: #fff; }
+:root[data-theme="dark"] .px-menu { background: #1a2340; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .px-menu { background: #1a2340; } }

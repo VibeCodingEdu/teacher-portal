@@ -3373,7 +3373,7 @@
   const UI_OLD = { "fill|אחוז מילוי לאורך זמן": "fill|אחוז הגשה לפי יום", "fill|דוחות שלא מולאו לפי כיתה": "fill|דוחות חסרים לפי כיתה",
     "fill.col|לא מולאו": "fill.col|חסרים", "fill.col|מולאו": "fill.col|הוגשו" };
   const uiOn = id => !(pxUi().off || []).some(x => x === id || x === UI_OLD[id]);
-  const PX_TABS = [["dash", "סקירה"], ["sum", "תלמידים"], ["follow", "מעקב"], ["fill", "יומנים"], ["att", "נוכחות"], ["taught", "שיעורים"]];
+  const PX_TABS = [["dash", "צוות"], ["sum", "תלמידים"], ["follow", "מעקב"], ["fill", "יומנים"], ["att", "נוכחות"], ["taught", "שיעורים"]];
   const PX_PARTS = {     // screen -> the blocks that can be hidden, by their own titles
     today: ["חריגות", "מי נעדר היום"],
     follow: [],
@@ -3398,6 +3398,7 @@
       if (view) RD[view][kind] = pxUi().d[key] || base;
     }
     for (const [v] of PX_TABS) { const t = document.querySelector(`.tab[data-view="${v}"]`); if (t) t.style.display = uiOn("tab|" + v) ? "" : "none"; }
+    if (typeof fwFabApply === "function") fwFabApply();
   }
   /** Hide what was switched off, also in the older screens, which draw themselves. */
   function pxHideParts() {
@@ -3418,6 +3419,7 @@
     new MutationObserver(pxHideParts).observe($("#view-dash").parentElement, { childList: true, subtree: true });
     pxHelpButtons();
     pxNavStart();
+    pxSheetsStart();
     fwFab();
     const start = pxUi().d.start;
     showView(start && uiOn("tab|" + start) ? start : "today");
@@ -3430,6 +3432,7 @@
     const fold = (title, ...kids) => h("details.rd-fold", null, h("summary", null, title), ...kids);
     const out = [
       h("section.rd-card", null, h("header", null, h("h3", null, "אילו מסכים מוצגים")), PX_TABS.map(([v, t]) => sw("tab|" + v, t))),
+      h("section.rd-card", null, h("header", null, h("h3", null, "כפתורים צפים")), sw("fab|notes", "״הפתקים שלי״ (נגררים לכל מקום)")),
       h("section.rd-card", null, h("header", null, h("h3", null, "מה מוצג בכל מסך")),
         PX_SCREENS.map(([v, t]) => fold(t, PX_PARTS[v].map(p => sw(v + "|" + p, p)),
           ...(PX_COLS[v] ? [h("p.muted", null, "עמודות בטבלת הפירוט"), ...PX_COLS[v].map(c => sw(v + ".col|" + c, c))] : []))),
@@ -3456,11 +3459,11 @@
       ["בתקופה הקודמת", "אותו המספר בתקופה באותו אורך שקדמה לזו. התאריכים שלה כתובים מעל המספרים."],
     ]],
     today: ["היום", [
-      ["פתק בוקר, כלים ופתקים", "ההסבר שלהם מופיע בהמשך, וגם בכפתור ״עזרה״ שליד כל אחד."],
+      ["סקירת בוקר, כלים ופתקים", "ההסבר שלהם מופיע בהמשך, וגם בכפתור ״עזרה״ שליד כל אחד."],
       ["חריגות", "מה שעבר את הספים שנקבעו בהגדרות."],
       ["מי נעדר היום", "רשימת המורים שנעדרים היום."],
     ]],
-    morning: ["פתק בוקר", [
+    morning: ["סקירת בוקר", [
       ["מה זה", "מה שיש לדעת על היום, מוכן עם הכניסה."],
       ["מורים נעדרים", "מי נעדר היום. לחיצה על שם פותחת את ״לפני שיחה עם מורה״."],
       ["שיעורים בלי מילוי", "שיעורים של מורים נעדרים שאין להם ממלא מקום."],
@@ -3483,11 +3486,11 @@
     notes: ["הפתקים שלי", [
       ["איפה", "הכפתור הצהוב ״הפתקים שלי״, בכל מסך."],
       ["פתק חדש", "כותבים, בוחרים מתי להזכיר ולוחצים ״הוספה״."],
-      ["תזכורת", "ביום שנבחר הפתק מופיע בפתק הבוקר ובמספר שעל הכפתור."],
+      ["תזכורת", "ביום שנבחר הפתק מופיע בסקירת הבוקר ובמספר שעל הכפתור."],
       ["טופל", "העיגול שליד הפתק. ה־× מוחק."],
       ["יומן גוגל", "״הוספה ליומן גוגל״ פותח אירוע מוכן ביום של הפתק, והשמירה נעשית שם. טקסט הפתק עובר לגוגל."],
     ]],
-    dash: ["סקירה", [
+    dash: ["צוות", [
       ["מה יש כאן", "היעדרויות מורים בתקופה שבוחרים: ימים, סיבות, חודשים וימים בשבוע."],
       ["שיעורים בלי המורה", "שיעורים שהמורה שלהם נעדר."],
       ["כיסוי", "כמה אחוזים מהשיעורים האלה קיבלו ממלא מקום."],
@@ -3562,7 +3565,7 @@
     }
   }
   // ── students to follow, the teacher and class cards, the morning note and the principal's own notes ──
-  const FW = { mine: null, events: null };
+  const FW = { mine: null, events: null, gone: new Set() };
   const fwToday = () => pxIso(new Date());
   const fwBack = days => { const d = new Date(); d.setDate(d.getDate() - days); return pxIso(d); };
   async function fwMine() { if (!FW.mine) FW.mine = await api("/api/mine"); return FW.mine; }
@@ -3610,7 +3613,7 @@
   function fwNotes(about, changed) {
     const box = h("div.fw-notes");
     const paint = () => {
-      const all = FW.mine.notes, today = fwToday();
+      const all = FW.mine.notes.filter(n => !FW.gone.has(n.id)), today = fwToday();
       const mine = all.filter(n => about === null ? !n.done && (!n.date || n.date <= today) : n.about === about);
       const later = about === null ? all.filter(n => !n.done && n.date > today).sort((a, b) => a.date.localeCompare(b.date)) : [];
       const act = body => fwSet(body).then(() => { paint(); fwBadge(); changed && changed(); }).catch(e => toast(e.message, true));
@@ -3618,7 +3621,7 @@
         h("button.fw-check", { type: "button", "aria-label": n.done ? "ביטול טופל" : "טופל", "aria-pressed": String(!!n.done), on: { click: () => act({ act: "done", id: n.id }) } }, n.done ? "✓" : ""),
         h("div", null, h("span", null, n.text), h("small", null, [n.about, n.date ? rdShort(n.date) : ""].filter(Boolean).join(" · ")),
           n.done ? null : h("a.fw-gcal", { href: fwGcal(n), target: "_blank", rel: "noopener noreferrer" }, "הוספה ליומן גוגל")),
-        h("button.fw-x", { type: "button", "aria-label": "מחיקת הפתק", on: { click: () => { if (confirm("למחוק את הפתק?")) act({ act: "del", id: n.id }); } } }, "×"));
+        h("button.fw-x", { type: "button", "aria-label": "מחיקת הפתק", on: { click: () => { FW.gone.add(n.id); paint(); fwBadge(); pxUndo("הפתק נמחק", () => fwSet({ act: "del", id: n.id }).then(() => { FW.gone.delete(n.id); paint(); fwBadge(); changed && changed(); }).catch(e => { FW.gone.delete(n.id); paint(); fwBadge(); toast(e.message, true); }), () => { FW.gone.delete(n.id); paint(); fwBadge(); }); } } }, "×"));
       const text = h("input", { type: "text", maxlength: 400, placeholder: "פתק חדש…", "aria-label": "פתק חדש" });
       const when = fwWhen();
       const add = h("form.fw-add", { on: { submit: e => { e.preventDefault(); if (text.value.trim()) act({ act: "note", text: text.value, about: about || "", date: when.get() }); } } },
@@ -3634,7 +3637,7 @@
   }
 
   /** My notes are one tap away from every screen. */
-  const fwDue = () => (FW.mine ? FW.mine.notes.filter(n => !n.done && (!n.date || n.date <= fwToday())) : []);
+  const fwDue = () => (FW.mine ? FW.mine.notes.filter(n => !FW.gone.has(n.id) && !n.done && (!n.date || n.date <= fwToday())) : []);
   function fwBadge() {
     const b = document.querySelector(".fw-fab b");
     if (b) { const n = fwDue().length; b.textContent = n || ""; b.classList.toggle("hidden", !n); }
@@ -3642,9 +3645,55 @@
   function fwOpenNotes(changed) { fwSheet("הפתקים שלי", null, null, fwNotes(null, changed), "notes", "notes"); }
   function fwFab() {
     if (document.querySelector(".fw-fab")) return;
-    document.body.append(h("button.fw-fab", { type: "button", "aria-label": "הפתקים שלי", title: "הפתקים שלי", on: { click: () => fwOpenNotes(() => { if (!$("#view-today").classList.contains("hidden")) loadToday(); }) } },
-      fwIcon("note"), h("span", null, "הפתקים שלי"), h("b.hidden")));
+    const fab = h("button.fw-fab", { type: "button", "aria-label": "הפתקים שלי", title: "הפתקים שלי", on: { click: () => fwOpenNotes(() => { if (!$("#view-today").classList.contains("hidden")) loadToday(); }) } },
+      fwIcon("note"), h("span", null, "הפתקים שלי"), h("b.hidden"));
+    document.body.append(fab);
+    fwFabDrag(fab);
+    fwFabApply();
     fwMine().then(fwBadge).catch(() => {});
+  }
+  const FAB_KEY = "px_fab";
+  function fwFabApply() {
+    const fab = document.querySelector(".fw-fab");
+    if (!fab) return;
+    fab.classList.toggle("hidden", !uiOn("fab|notes"));
+    fwFabPlace(fab);
+  }
+  /** Where the button was left: the side and the height, kept on this device only. */
+  function fwFabPlace(fab) {
+    let pos = null;
+    try { pos = JSON.parse(localStorage.getItem(FAB_KEY) || "null"); } catch (e) { /* private mode */ }
+    if (!pos || !fab.offsetWidth) { if (!pos) fab.style.top = fab.style.bottom = fab.style.left = fab.style.right = ""; return; }
+    const vh = innerHeight, low = innerWidth <= 760 ? 74 : 12, nav = document.querySelector(".nav-fab:not(.hidden)");
+    let top = Math.min(Math.max(8, pos.y * vh), vh - fab.offsetHeight - low);
+    if (nav && nav.offsetWidth) {          // never on top of "תוכן המסך"
+      const a = nav.getBoundingClientRect();
+      if ((pos.side === "l") === (a.left < innerWidth / 2) && top < a.bottom && top + fab.offsetHeight > a.top) top = Math.max(8, a.top - fab.offsetHeight - 10);
+    }
+    fab.style.top = top + "px"; fab.style.bottom = "auto";
+    fab.style.left = pos.side === "l" ? "12px" : "auto"; fab.style.right = pos.side === "l" ? "auto" : "12px";
+  }
+  function fwFabDrag(fab) {
+    let st = null, moved = false;
+    fab.addEventListener("pointerdown", e => { st = { x: e.clientX, y: e.clientY, r: fab.getBoundingClientRect(), on: false }; try { fab.setPointerCapture(e.pointerId); } catch (err) { /* the move is still followed */ } });
+    fab.addEventListener("pointermove", e => {
+      if (!st) return;
+      if (!st.on && Math.hypot(e.clientX - st.x, e.clientY - st.y) < 7) return;
+      st.on = moved = true;
+      fab.style.left = Math.min(Math.max(0, st.r.left + e.clientX - st.x), innerWidth - st.r.width) + "px"; fab.style.right = "auto";
+      fab.style.top = Math.min(Math.max(0, st.r.top + e.clientY - st.y), innerHeight - st.r.height) + "px"; fab.style.bottom = "auto";
+    });
+    const up = () => {
+      if (!st) return;
+      const was = st.on; st = null;
+      if (!was) return;
+      const r = fab.getBoundingClientRect();
+      try { localStorage.setItem(FAB_KEY, JSON.stringify({ side: r.left + r.width / 2 < innerWidth / 2 ? "l" : "r", y: r.top / innerHeight })); } catch (e) { /* private mode */ }
+      fwFabPlace(fab);
+    };
+    fab.addEventListener("pointerup", up); fab.addEventListener("pointercancel", up);
+    fab.addEventListener("click", e => { if (moved) { e.stopImmediatePropagation(); e.preventDefault(); moved = false; } }, true);
+    window.addEventListener("resize", () => fwFabPlace(fab));
   }
   const FW_ICONS = {
     note: '<path d="M5 4h14v11l-5 5H5zM14 20v-5h5M8.5 9h7M8.5 12.5h4"/>',
@@ -3758,8 +3807,8 @@
   function fwTeacher(name, S = { per: "month" }) {
     const body = h("div");
     const [from, to] = rdRange(S);
-    const close = fwSheet(name, "לפני שיחה", null,
-      h("div", null, rdPeriod(S, () => { close(); fwTeacher(name, S); }), body), "teacher", "teacherCard");
+    const whole = h("div", null, rdPeriod(S, () => { close(); fwTeacher(name, S); }), body);
+    const close = fwSheet(name, "לפני שיחה", pxExportBtn(() => whole, name + " · לפני שיחה"), whole, "teacher", "teacherCard");
     const err = x => h("div.muted", null, x.error);
     // asked in this order on purpose: the bot reads Smart School one request at a time, so the quick reports go first
     const D = api(`/api/dashboard?from=${from}&to=${to}`), F = rdGet("fill", from, to), E = fwEvents().then(events => ({ events })), M = fwMine();
@@ -3787,14 +3836,14 @@
         return rdCard("מה לימד לאחרונה", null, t.error ? err(t) : taught.length ? rdList(taught.map(x => `${rdLong(x.d)} · ${[plainCls(x.c), x.m, x.topic].filter(Boolean).join(" · ")}`)) : h("div.muted", null, "אין דיווחים")); }, fwCardWait("מה לימד לאחרונה")),
       fwLater([M], m => { const sent = (m.sent || []).filter(x => x.t === name && x.d >= from && x.d <= to).reverse();
         return sent.length ? rdCard("תזכורות שנשלחו", String(sent.length), rdList(sent.map(x => `${rdLong(x.d)} · ${x.subject}`))) : null; }, h("div")),
-      fwLater([M], () => h("section.rd-card.fw-private", null, h("header", null, h("h3", null, "הפתקים שלי")), fwNotes(name)), fwCardWait("הפתקים שלי")));
+      null);
   }
 
   // ── a visit to a class ──
   function fwClass(cls, S = { per: "month" }) {
     const body = h("div");
     const [from, to] = rdRange(S);
-    const close = fwSheet(cls, "כניסה לכיתה · לפני ביקור", null, body, "cls", "classCard");
+    const close = fwSheet(cls, "כניסה לכיתה · לפני ביקור", pxExportBtn(() => body, "כיתה " + cls + " · כניסה לכיתה"), body, "cls", "classCard");
     const today = fwToday();
     const mine = x => plainCls(x.c) === cls;
     const err = x => h("div.muted", null, x.error);
@@ -3817,7 +3866,7 @@
             h("div", null, l.map(x => h("div.fw-lesson", null,
               h("div.fw-date", null, h("b", null, rdShort(x.d)), h("small", null, `${dayName(x.d)} · ${dm(x.d)}`)),
               h("div", null, h("b", null, x.topic || "ללא נושא"), x.hw ? h("span.fw-hw", null, "שיעורי בית: " + x.hw) : null, h("small", null, [x.t, x.h ? `שעה ${x.h}` : ""].filter(Boolean).join(" · "))))))); }) : h("div.muted", null, "אין דיווחים")); }, fwCardWait("מה נלמד")),
-      h("section.rd-card.fw-private", null, h("header", null, h("h3", null, "הפתקים שלי")), fwNotes(cls)));
+      null);
   }
   const fwOpenBtn = (by, name) => by === "t" || by === "c" ? h("button.btn.ghost.small.fw-open", { type: "button", on: { click: e => { e.stopPropagation(); (by === "t" ? fwTeacher : fwClass)(name); } } }, by === "t" ? "לפני שיחה עם המורה" : "כניסה לכיתה") : null;
 
@@ -3852,7 +3901,7 @@
     }).catch(() => {});
     return h("div", null,
       h("section.fw-hero", null,
-        h("header", null, h("div", null, h("h3", null, "פתק בוקר"), h("small", null, rdLong(fwToday()))), fwHelpBtn("morning")),
+        h("header", null, h("div", null, h("h3", null, "סקירת בוקר"), h("small", null, rdLong(fwToday()))), fwHelpBtn("morning")),
         banners,
         h("div.fw-tiles", null,
           tile("away" + (names.length ? " has" : ""), "מורים נעדרים", names.length, h("div.fw-names", null, names.map(t => h("button.fw-name", { type: "button", on: { click: () => fwTeacher(t) } }, t)))),
@@ -3973,6 +4022,7 @@
     shut.focus();
   }
   const navFab = h("button.nav-fab.hidden", { type: "button", on: { click: () => { const v = navView(); if (v) navOpen(v); } } });
+  navFab.setAttribute("aria-label", "תוכן המסך");
   navFab.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS.grid}</svg><span>תוכן המסך</span>`;
   const navView = () => NAV_VIEWS.map(v => $("#view-" + v)).find(v => v && !v.classList.contains("hidden"));
   function navMark() {
@@ -4005,7 +4055,206 @@
     const tabs = new MutationObserver(() => { navClose(); later(); });
     main.querySelectorAll(":scope > .view").forEach(v => tabs.observe(v, { attributes: true, attributeFilter: ["class"] }));
     window.addEventListener("scroll", navMark, { passive: true });
+    let lastY = scrollY, calm = 0;       // the button shrinks while the screen is scrolled down, and comes back when it stops
+    window.addEventListener("scroll", () => { if (scrollY > lastY + 4) navFab.classList.add("away"); lastY = scrollY; clearTimeout(calm); calm = setTimeout(() => navFab.classList.remove("away"), 700); }, { passive: true });
     document.addEventListener("keydown", e => { if (e.key === "Escape") navClose(); });
+  }
+  // ── windows on a phone: pull down or scroll the background to close, an "×" in every title ──
+  const PX_OVERLAYS = ".rd-modal, .nav-veil, .smx-veil";
+  const pxPhone = () => window.matchMedia("(max-width: 760px)").matches;
+  const pxShutOf = ov => [...ov.querySelectorAll("button")].find(b => /^(סגירה|סגור)$/.test(b.textContent.trim()));
+  function pxCloseOverlay(ov) { const b = pxShutOf(ov); if (b) b.click(); else ov.remove(); }
+  function pxMarkOverlay(ov) {
+    if (!pxPhone() || ov.dataset.pxX) return;
+    const head = ov.querySelector("header");
+    if (!head) return;
+    ov.dataset.pxX = "1";
+    const shut = pxShutOf(ov);
+    if (shut) shut.classList.add("px-shut");
+    head.prepend(h("button.px-x", { type: "button", "aria-label": "סגירה", on: { click: () => pxCloseOverlay(ov) } }, "×"));
+  }
+  /** Which element scrolls under the finger, from the touched one up to the window itself. */
+  function pxScrolled(el, ov) {
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      if (n.scrollTop > 0) return true;
+      if (n === ov) break;
+    }
+    return false;
+  }
+  function pxSheetsStart() {
+    let g = null;
+    const reset = sheet => { if (sheet) { sheet.style.transition = "transform .18s"; sheet.style.transform = ""; } };
+    document.addEventListener("touchstart", e => {
+      g = null;
+      if (!pxPhone() || e.touches.length !== 1) return;
+      const ov = e.target.closest && e.target.closest(PX_OVERLAYS);
+      if (!ov || e.target.closest("input, textarea, select, .dp-pop")) return;
+      const sheet = ov.firstElementChild, t = e.touches[0];
+      g = { ov, sheet, y: t.clientY, x: t.clientX, inSheet: !!sheet && sheet.contains(e.target), top: !pxScrolled(e.target, ov), drag: false, dy: 0, t: Date.now() };
+    }, { passive: true });
+    document.addEventListener("touchmove", e => {
+      if (!g) return;
+      const t = e.touches[0], dy = t.clientY - g.y, dx = t.clientX - g.x;
+      if (!g.inSheet) { if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { const ov = g.ov; g = null; pxCloseOverlay(ov); } return; }
+      if (!g.drag && g.top && dy > 10 && dy > Math.abs(dx) * 1.4) g.drag = true;
+      if (!g.drag) { if (dy < -4) g = null; return; }
+      e.preventDefault();
+      g.dy = Math.max(0, dy);
+      g.sheet.style.transition = "none";
+      g.sheet.style.transform = `translateY(${g.dy}px)`;
+    }, { passive: false });
+    const end = () => {
+      if (!g) return;
+      const { ov, sheet, dy, drag, t } = g; g = null;
+      if (drag && (dy > 110 || (dy > 50 && Date.now() - t < 220))) {
+        sheet.style.transition = "transform .16s"; sheet.style.transform = "translateY(100%)";
+        setTimeout(() => pxCloseOverlay(ov), 140);
+      } else if (drag) reset(sheet);
+    };
+    document.addEventListener("touchend", end, { passive: true });
+    document.addEventListener("touchcancel", end, { passive: true });
+    new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1 && n.matches && n.matches(PX_OVERLAYS)) pxMarkOverlay(n); }).observe(document.body, { childList: true });
+  }
+
+  // ── a deletion that can be taken back for a few seconds, instead of the browser's own question ──
+  function pxUndo(text, commit, restore) {
+    let box = document.querySelector(".px-undos");
+    if (!box) { box = h("div.px-undos"); document.body.append(box); }
+    let done = false, timer = 0;
+    const bar = h("div.px-undo", { role: "status" }, h("span", null, text), h("button", { type: "button", on: { click: () => { if (done) return; finish(); restore(); } } }, "ביטול"));
+    const finish = () => { done = true; clearTimeout(timer); window.removeEventListener("pagehide", now); bar.remove(); };
+    const now = () => { if (done) return; finish(); commit(); };
+    timer = setTimeout(now, 6000);
+    window.addEventListener("pagehide", now);
+    box.append(bar);
+  }
+
+  // ── export of a card sheet: Excel, Word, or Google Docs (through the clipboard) ──
+  const pxText = el => el.textContent.replace(/\s+/g, " ").trim();
+  /** What the sheet shows, as plain tables: {title, sub, kpis: [[name, value]], cards: [{title, note, rows: [[cell]]}]}. */
+  function pxCollect(root, title) {
+    const cards = [];
+    for (const card of root.querySelectorAll(".rd-card")) {
+      const t = pxText(card.querySelector("h3") || card), note = card.querySelector("header small");
+      const rows = [];
+      for (const el of card.querySelectorAll(".rd-list > div, .ex-rows button, details.rd-fold, :scope > .muted, :scope > div > .muted")) {
+        if (el.matches("details")) {
+          rows.push([...el.querySelector("summary").children].map(pxText).filter(Boolean));
+          for (const l of el.querySelectorAll(".fw-lesson")) rows.push([pxText(l.querySelector(".fw-date")), ...[...l.lastElementChild.children].map(pxText)].filter(Boolean));
+        } else if (el.matches(".ex-rows button")) rows.push([...pxText(el.querySelector("span")).split(" · "), pxText(el.querySelector("small"))].filter(Boolean));
+        else rows.push(pxText(el).split(" · ").filter(Boolean));
+      }
+      cards.push({ title: t, note: note ? pxText(note) : "", rows: rows.filter(r => r.length) });
+    }
+    const kpis = [...root.querySelectorAll(".rd-kpi")].map(k => [pxText(k.querySelector("span")), pxText(k.querySelector("b"))]);
+    const span = root.querySelector(".rd-period .rd-span");
+    return { title, sub: span ? pxText(span) : "", kpis, cards };
+  }
+
+  /** A zip with nothing compressed: enough for the two office formats. */
+  const PX_CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function pxCrc(bytes) { let c = 0xffffffff; for (const b of bytes) c = PX_CRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+  function pxZip(files) {
+    const enc = new TextEncoder(), parts = [], central = [];
+    let at = 0;
+    const u16 = v => [v & 255, (v >> 8) & 255], u32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    for (const [name, text] of Object.entries(files)) {
+      const nm = enc.encode(name), data = enc.encode(text), crc = pxCrc(data);
+      const head = [...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nm.length), ...u16(0)];
+      parts.push(new Uint8Array(head), nm, data);
+      central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nm.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(at)]), nm);
+      at += head.length + nm.length + data.length;
+    }
+    const size = central.reduce((s, p) => s + p.length, 0), n = Object.keys(files).length;
+    parts.push(...central, new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(n), ...u16(n), ...u32(size), ...u32(at), ...u16(0)]));
+    return new Blob(parts);
+  }
+  const pxXml = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const pxCol = i => { let s = ""; for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
+
+  function pxXlsx(D) {
+    const used = new Set();
+    const sheetName = (t, i) => { let n = (t || "גיליון " + i).replace(/[\[\]:*?\/\\]/g, " ").trim().slice(0, 28) || "גיליון " + i; while (used.has(n)) n = n.slice(0, 26) + " " + (used.size + 1); used.add(n); return n; };
+    const sheets = [{ name: sheetName("סיכום", 1), rows: [[{ t: D.title, b: 1 }], D.sub ? [D.sub] : [], [], ...D.kpis.map(([a, b]) => [a, b])] },
+      ...D.cards.map((c, i) => ({ name: sheetName(c.title, i + 2), rows: [[{ t: c.title, b: 1 }, c.note], [], ...(c.rows.length ? c.rows : [["אין"]])] }))];
+    const sheetXml = rows => {
+      const width = [];
+      rows.forEach(r => r.forEach((c, i) => { const len = String(c && c.t !== undefined ? c.t : c).length; width[i] = Math.min(60, Math.max(width[i] || 8, len + 2)); }));
+      const body = rows.map((r, ri) => `<row r="${ri + 1}">` + r.map((c, ci) => {
+        const v = c && c.t !== undefined ? c.t : c, ref = pxCol(ci) + (ri + 1), bold = c && c.b ? ' s="1"' : "";
+        if (v === "" || v === null || v === undefined) return "";
+        return /^\d{1,9}$/.test(String(v)) ? `<c r="${ref}"${bold}><v>${v}</v></c>` : `<c r="${ref}" t="inlineStr"${bold}><is><t xml:space="preserve">${pxXml(v)}</t></is></c>`;
+      }).join("") + "</row>").join("");
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><cols>${width.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${body}</sheetData></worksheet>`;
+    };
+    const files = {
+      "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`,
+      "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+      "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s, i) => `<sheet name="${pxXml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`,
+      "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+      "xl/styles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="12"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    };
+    sheets.forEach((s, i) => { files[`xl/worksheets/sheet${i + 1}.xml`] = sheetXml(s.rows); });
+    return pxZip(files);
+  }
+
+  function pxDocx(D) {
+    const run = (t, o = "") => `<w:r><w:rPr><w:rtl/>${o}</w:rPr><w:t xml:space="preserve">${pxXml(t)}</w:t></w:r>`;
+    const para = (t, style, extra = "") => `<w:p><w:pPr>${style ? `<w:pStyle w:val="${style}"/>` : ""}<w:bidi/>${extra}</w:pPr>${t ? run(t) : ""}</w:p>`;
+    const table = rows => {
+      const cols = Math.max(1, ...rows.map(r => r.length)), w = Math.floor(9600 / cols);
+      const cell = (t, shade) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${shade ? '<w:shd w:val="clear" w:color="auto" w:fill="EEF2FB"/>' : ""}</w:tcPr><w:p><w:pPr><w:bidi/></w:pPr>${t ? run(t, shade ? "<w:b/><w:bCs/>" : "") : ""}</w:p></w:tc>`;
+      const border = ["top", "left", "bottom", "right", "insideH", "insideV"].map(s => `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="BFC7D9"/>`).join("");
+      return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:bidiVisual/><w:tblBorders>${border}</w:tblBorders><w:tblCellMar><w:top w:w="50" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="50" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${Array.from({ length: cols }, () => `<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid>${rows.map((r, ri) => `<w:tr>${Array.from({ length: cols }, (_, i) => cell(r[i] || "", false)).join("")}</w:tr>`).join("")}</w:tbl>${para("")}`;
+    };
+    let body = para(D.title, "Title") + (D.sub ? para(D.sub, "Subtitle") : "");
+    if (D.kpis.length) body += table(D.kpis);
+    for (const c of D.cards) { body += para(c.title + (c.note ? " · " + c.note : ""), "Heading2"); body += c.rows.length ? table(c.rows) : para("אין"); }
+    const style = (id, name, size, color, bold) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="100"/></w:pPr><w:rPr>${bold ? "<w:b/><w:bCs/>" : ""}<w:color w:val="${color}"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:style>`;
+    const files = {
+      "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`,
+      "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+      "word/_rels/document.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+      "word/styles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="he-IL" w:bidi="he-IL"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:bidi/><w:spacing w:after="80"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${style("Title", "Title", 40, "1F3B8F", 1)}${style("Subtitle", "Subtitle", 24, "5B6684", 0)}${style("Heading2", "heading 2", 28, "1F3B8F", 1)}</w:styles>`,
+      "word/document.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/><w:bidi/></w:sectPr></w:body></w:document>`,
+    };
+    return pxZip(files);
+  }
+
+  const pxHtml = D => {
+    const t = rows => `<table border="1" cellpadding="5" style="border-collapse:collapse;border-color:#bfc7d9;direction:rtl">${rows.map(r => `<tr>${r.map(c => `<td>${pxXml(c)}</td>`).join("")}</tr>`).join("")}</table>`;
+    return `<div dir="rtl"><h1>${pxXml(D.title)}</h1>${D.sub ? `<p>${pxXml(D.sub)}</p>` : ""}${D.kpis.length ? t(D.kpis) : ""}${D.cards.map(c => `<h2>${pxXml(c.title)}${c.note ? " · " + pxXml(c.note) : ""}</h2>${c.rows.length ? t(c.rows) : "<p>אין</p>"}`).join("")}</div>`;
+  };
+  const pxPlain = D => [D.title, D.sub, "", ...D.kpis.map(k => k.join(": ")), ...D.cards.flatMap(c => ["", c.title + (c.note ? " · " + c.note : ""), ...c.rows.map(r => r.join("\t"))])].join("\n");
+
+  function pxSave(blob, name) {
+    const a = h("a", { href: URL.createObjectURL(blob), download: name.replace(/[\\/:*?"<>|]/g, " ").trim() });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  /** The "ייצוא" button of a card sheet. root() = the element holding what the sheet shows. */
+  function pxExportBtn(root, title) {
+    const menu = h("div.px-menu.hidden", { role: "menu" });
+    const wrap = h("span.px-exp");
+    const shut = e => { if (!wrap.contains(e.target)) { menu.classList.add("hidden"); document.removeEventListener("click", shut, true); } };
+    const open = () => {
+      if (root().querySelector(".loading")) { toast("הנתונים עוד נטענים. אפשר לנסות שוב בעוד רגע", true); return; }
+      menu.classList.toggle("hidden");
+      if (!menu.classList.contains("hidden")) document.addEventListener("click", shut, true);
+    };
+    const item = (text, fn) => h("button", { type: "button", role: "menuitem", on: { click: async () => { try { await fn(pxCollect(root(), title)); } catch (e) { toast("הייצוא לא הצליח", true); } } } }, text);
+    const name = D => `${D.title}${D.sub ? " · " + D.sub : ""}`.replace(/[\/\\:*?"<>|]/g, " ");
+    menu.append(
+      item("אקסל", D => { pxSave(pxXlsx(D), name(D) + ".xlsx"); menu.classList.add("hidden"); }),
+      item("וורד", D => { pxSave(pxDocx(D), name(D) + ".docx"); menu.classList.add("hidden"); }),
+      item("שמירה ב־Google Docs", async D => {
+        await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([pxHtml(D)], { type: "text/html" }), "text/plain": new Blob([pxPlain(D)], { type: "text/plain" }) })]);
+        window.open("https://docs.google.com/document/create", "_blank", "noopener");
+        menu.replaceChildren(h("p", null, "המסמך הועתק. נפתח מסמך חדש ב־Google Docs: מדביקים בו (Ctrl+V, או הדבקה בנייד)."),
+          h("a", { href: "https://docs.google.com/document/create", target: "_blank", rel: "noopener noreferrer" }, "פתיחת מסמך חדש"));
+      }));
+    wrap.append(h("button.btn.ghost.small", { type: "button", "aria-haspopup": "menu", on: { click: open } }, "ייצוא"), menu);
+    return wrap;
   }
 
   window.PX_LOAD = async () => { const P = await pxPrefs(); sm.pct = P.studentPct; window.PX_N = P.studentEvents; };
