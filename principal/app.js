@@ -393,7 +393,7 @@
 
   function showView(v) {
     document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.dataset.view === v));
-    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty", "exams", "today", "limits", "fill", "att", "taught", "follow"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
+    for (const n of ["week", "absences", "tt", "fills", "sum", "dash", "duty", "exams", "today", "limits", "fill", "att", "taught", "follow", "sent"]) { const e = $("#view-" + n); if (e) e.classList.toggle("hidden", v !== n); }
     if (v === "fills") loadFills();
     if (v === "absences") loadAbsences();
     if (v === "tt") loadTT();
@@ -406,6 +406,7 @@
     if (v === "att") loadAtt();
     if (v === "taught") loadTaught();
     if (v === "follow") loadFollow();
+    if (v === "sent") loadSent();
     if (v === "exams") loadExams();
   }
 
@@ -2856,8 +2857,9 @@
     bar.insertBefore(mk("fill", "יומנים", '<path d="M5 4h11l3 3v13H5zM8.5 13l2.5 2.5 4.5-5"/>'), limits);
     bar.insertBefore(mk("att", "נוכחות", '<circle cx="9" cy="8" r="3.4"/><path d="M3 20c.7-3.6 3-5.4 6-5.4s5.3 1.8 6 5.4M15.5 11.5l2 2 3.5-4"/>'), limits);
     bar.insertBefore(mk("taught", "שיעורים", '<path d="M4 5.5c3-1.3 5.5-.8 8 1 2.5-1.8 5-2.3 8-1V19c-3-1.3-5.5-.8-8 1-2.5-1.8-5-2.3-8-1zM12 6.5V20"/>'), limits);
+    bar.insertBefore(mk("sent", "הודעות", '<path d="M4 6h16v12H4zM4 7l8 6 8-6"/>'), limits);
     const main = $("#view-dash").parentElement;
-    for (const [v, t] of [["today", "היום"], ["fill", "מילוי יומנים"], ["att", "היעדרויות ואיחורים"], ["taught", "מה נלמד"], ["follow", "תלמידים למעקב"], ["limits", "הגדרות"]]) {
+    for (const [v, t] of [["today", "היום"], ["sent", "הודעות שנשלחו"], ["fill", "מילוי יומנים"], ["att", "היעדרויות ואיחורים"], ["taught", "מה נלמד"], ["follow", "תלמידים למעקב"], ["limits", "הגדרות"]]) {
       main.append(h("section.view.hidden", { id: "view-" + v }, h("h1.week-title", null, t), h("div", { id: v + "Out" })));
     }
     exTabs();
@@ -2974,6 +2976,7 @@
     fill: { per: "month", from: null, to: null, f: {}, by: "t", q: "", sort: null },
     att: { per: "month", from: null, to: null, f: {}, by: "s", q: "", sort: null },
     taught: { per: "week", from: null, to: null, f: {}, by: "d", q: "" },
+    sent: { per: "month", from: null, to: null, f: {}, by: "d", q: "" },
   };
   const RD_SHARED = { T: "", c: "", m: "" };
   const rdVal = (S, k) => (k in RD_SHARED ? RD_SHARED[k] : S.f[k]) || "";
@@ -2981,7 +2984,7 @@
   const rdFiltered = S => !!S.q || [...Object.values(S.f), ...Object.values(RD_SHARED)].some(Boolean);
   let rdPrinting = false;
   const rdData = {};        // key -> { at, promise }
-  const RD_HOME = { fill: "#fillOut", att: "#attOut", taught: "#taughtOut" };
+  const RD_HOME = { fill: "#fillOut", att: "#attOut", taught: "#taughtOut", sent: "#sentOut" };
   const rdYearStart = () => { const t = new Date(); return `${t.getMonth() >= 8 ? t.getFullYear() : t.getFullYear() - 1}-09-01`; };
   function rdGet(what, from, to) {
     const k = what + from + to, hit = rdData[k];
@@ -3039,7 +3042,7 @@
   }
   /** The period right before this one, of the same length. None for "since the beginning of the year". */
   function rdPrev(S) {
-    if (S.per === "year" || !uiOn("compare")) return null;
+    if (S === RD.sent || S.per === "year" || !uiOn("compare")) return null;
     const [a, b] = rdRange(S), back = (iso, n) => { const d = parseISO(iso); d.setDate(d.getDate() - n); return pxIso(d); };
     const len = Math.round((parseISO(b) - parseISO(a)) / 864e5) + 1;
     const n = S.per === "week" ? 7 : S.per === "today" ? (parseISO(a).getDay() === 0 ? 2 : 1) : len;
@@ -3059,7 +3062,7 @@
     if (!rows.length) return toast("אין נתונים לייצוא");
     const cell = v => { let s = String(v ?? ""); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
     const csv = "﻿" + [Object.keys(rows[0]), ...rows.map(r => Object.values(r))].map(r => r.map(cell).join(",")).join("\r\n");
-    const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })), download: `${{ fill: "מילוי-יומנים", att: "אירועי-שיעור", taught: "מה-נלמד" }[name]}.csv` });
+    const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })), download: `${{ fill: "מילוי-יומנים", att: "אירועי-שיעור", taught: "מה-נלמד", sent: "הודעות-שנשלחו" }[name]}.csv` });
     document.body.append(a); a.click(); a.remove();
   }
 
@@ -3395,12 +3398,35 @@
         h("div.tt-phone", null, one ? [ttPick(filled.map(d => [d, dayName(d)]), one, d => { S.day = d; redraw(); }, "יום"), ttLine(hoursOf(mine.filter(x => x.d === one)), hr => at(hr, one), by)] : h("div.muted", null, "אין שיעורים בשבוע הזה"))];
     });
   }
+
+  // ── the messages the principal sent from here ──
+  const snMark = x => x.status === "unclear" ? h("span.sn-badge", null, "לא ברור אם נשלחה") : null;
+  const snWhen = x => `${rdLong(x.d)}${x.at ? " · " + x.at : ""}`;
+  function snRow(x) {
+    return h("details.sn-row", null,
+      h("summary", null, h("span.sn-when", null, snWhen(x)), h("b", null, x.T), h("span.sn-subj", null, x.subject), snMark(x)),
+      h("div.sn-body", null, x.text ? x.text : h("span.muted", null, "התוכן לא נשמר (הודעה שנשלחה לפני שהמעקב התחיל)")));
+  }
+  function loadSent() {
+    const load = ([a, b]) => fwMine().then(M => ({ rows: (M.sent || []).filter(x => x.d >= a && x.d <= b).map(x => ({ ...x, T: x.t })) }));
+    rdScreen("sent", "קורא את ההודעות שנשלחו…", load, (D, redraw, reload) => {
+      const S = RD.sent;
+      const rows = D.rows.filter(x => rdMatch(S, x));
+      const top = [rdBar("sent", RD_PERIODS.filter(p => p[0] !== "today"), [["T", "כל המורים"]], D.rows, redraw, reload,
+        () => rows.map(x => ({ "תאריך": x.d, "שעה": x.at || "", "מורה": x.t, "נושא": x.subject, "תוכן": x.text || "", "מצב": x.status === "unclear" ? "לא ברור אם נשלחה" : "נשלחה" })))];
+      if (!rows.length) return [...top, h("div.empty-state", null, "לא נשלחו הודעות בתקופה ובסינון שנבחרו")];
+      const unclear = rows.filter(x => x.status === "unclear").length;
+      return [...top,
+        h("div.rd-kpis.tt-mini", null, rdKpi(rows.length, "הודעות"), rdKpi(new Set(rows.map(x => x.t)).size, "מורים"), unclear ? rdKpi(unclear, "לא ברור אם נשלחו", null, "warn") : null),
+        rdCard("ההודעות", String(rows.length), sortable("sent-list", rows, [["תאריך", x => x.d + (x.at || "")], ["מורה", x => x.t], ["נושא", x => x.subject]], list => h("div.sn-list", null, list.map(snRow)), [0, -1]))];
+    });
+  }
   // ── what the principal chose to see (saved on the bot, with the other settings) ──
   const pxUi = () => (PX.prefs && PX.prefs.ui) || { off: [], d: {} };
   const UI_OLD = { "fill|אחוז מילוי לאורך זמן": "fill|אחוז הגשה לפי יום", "fill|דוחות שלא מולאו לפי כיתה": "fill|דוחות חסרים לפי כיתה",
     "fill.col|לא מולאו": "fill.col|חסרים", "fill.col|מולאו": "fill.col|הוגשו" };
   const uiOn = id => !(pxUi().off || []).some(x => x === id || x === UI_OLD[id]);
-  const PX_TABS = [["dash", "צוות"], ["sum", "תלמידים"], ["follow", "מעקב"], ["fill", "יומנים"], ["att", "נוכחות"], ["taught", "שיעורים"]];
+  const PX_TABS = [["dash", "צוות"], ["sum", "תלמידים"], ["follow", "מעקב"], ["fill", "יומנים"], ["att", "נוכחות"], ["taught", "שיעורים"], ["sent", "הודעות"]];
   const PX_PARTS = {     // screen -> the blocks that can be hidden, by their own titles
     today: ["מורים נעדרים", "שיעורים בלי ממלא מקום", "תלמידים למעקב", "פתקים להיום", "מי נעדר היום", "לפני שיחה עם מורה", "כניסה לכיתה", "חריגות"],
     follow: [],
@@ -3493,7 +3519,7 @@
     morning: ["סקירת בוקר", [
       ["מה זה", "מה שיש לדעת על היום, מוכן עם הכניסה."],
       ["מורים נעדרים", "מי נעדר היום. לחיצה על שם פותחת את ״לפני שיחה עם מורה״."],
-      ["שיעורים בלי מילוי", "שיעורים של מורים נעדרים שאין להם ממלא מקום."],
+      ["שיעורים בלי ממלא מקום", "שיעורים של מורים נעדרים שאין להם ממלא מקום."],
       ["תלמידים למעקב", "כמה תלמידים עברו את הכללים. לחיצה פותחת את מסך ״מעקב״."],
       ["פתקים להיום", "הפתקים שלך שהגיע זמנם. לחיצה פותחת את כולם."],
       ["שורות נוספות", "יום מקוצר או חופש, ותורנות חצר בלי תורן, כשיש כאלה."],
@@ -3861,7 +3887,7 @@
       fwLater([T], t => { const taught = (t.lessons || []).filter(x => x.t === name).sort((a, b) => b.d.localeCompare(a.d) || b.h - a.h).slice(0, 10);
         return rdCard("מה לימד לאחרונה", null, t.error ? err(t) : taught.length ? rdList(taught.map(x => `${rdLong(x.d)} · ${[plainCls(x.c), x.m, x.topic].filter(Boolean).join(" · ")}`)) : h("div.muted", null, "אין דיווחים")); }, fwCardWait("מה לימד לאחרונה")),
       fwLater([M], m => { const sent = (m.sent || []).filter(x => x.t === name && x.d >= from && x.d <= to).reverse();
-        return sent.length ? rdCard("תזכורות שנשלחו", String(sent.length), rdList(sent.map(x => `${rdLong(x.d)} · ${x.subject}`))) : null; }, h("div")),
+        return sent.length ? rdCard("תזכורות שנשלחו", String(sent.length), h("div.sn-list", null, sent.map(x => snRow({ ...x, T: x.t })))) : null; }, h("div")),
       null);
   }
 
