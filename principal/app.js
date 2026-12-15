@@ -3188,8 +3188,9 @@
       let body = text.value;       // a message written for one teacher is kept as a template again
       if (!many) { body = body.split(targets[0].teacher).join("{שם}"); const l = rmLines(targets[0].missing); if (l) body = body.split(l).join("{רשימה}"); }
       try { M = await fwSet({ act: "tplSave", name: tplName.value, subject: subject.value, text: body }); tplId = M.templates[M.templates.length - 1].id; paintTpl(); useTpl(); saveRow.classList.add("hidden"); toast("✓ התבנית נשמרה"); } catch (e) { toast(e.message, true); } } } }, "שמירה"));
+    let busy = false, closed = false;
     const veil = h("div.smx-veil", { role: "dialog", "aria-modal": "true", "aria-label": many ? "תזכורות למורים" : "תזכורת למורה" });
-    const close = () => { document.removeEventListener("keydown", onKey); veil.remove(); };
+    const close = () => { closed = true; document.removeEventListener("keydown", onKey); veil.remove(); };
     const onKey = e => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", onKey);
     const status = new Map();
@@ -3204,23 +3205,32 @@
       }));
       send.textContent = many ? `שליחה ל־${chosen.size} מורים` : "שליחה"; send.disabled = !chosen.size;
     };
-    let busy = false;
+    busy = false;
     const go = async () => {
       if (!subject.value.trim() || !text.value.trim()) return toast("צריך למלא נושא ותוכן", true);
       busy = true; send.disabled = true;
       try { localStorage.setItem("px_sign", signature.value); } catch (e) { /* private mode */ }
-      let okN = 0;
-      for (const t of targets.filter(x => chosen.has(x.teacher))) {
+      const todo = targets.filter(x => chosen.has(x.teacher)), subj = subject.value.trim(), tail = signature.value.trim();
+      const draft = text.value;
+      const chipText = h("span");
+      const chip = h("div.rm-chip", { role: "status", "aria-live": "polite" }, h("i.rm-spin"), chipText);
+      document.body.append(chip);
+      shut.textContent = "סגירה · השליחה ממשיכה ברקע";
+      let okN = 0, n = 0;
+      for (const t of todo) {
+        n++;
+        const line = `שולח ${n} מתוך ${todo.length}…`; chipText.textContent = `${line} ${t.teacher}`; send.replaceChildren(h("i.rm-spin"), line);
         try {
-          const body = many ? rmFill(text.value, t.teacher, t.missing) : text.value;
-          await api("/api/remind", { method: "POST", body: { teacher: t.teacher, subject: subject.value.trim(), text: `${body.trim()}\n\n${signature.value.trim()}` } });
+          const body = many ? rmFill(draft, t.teacher, t.missing) : draft;
+          await api("/api/remind", { method: "POST", body: { teacher: t.teacher, subject: subj, text: `${body.trim()}\n\n${tail}` } });
           status.set(t.teacher, { ok: true }); okN++;
         } catch (err) { status.set(t.teacher, { ok: false, msg: err.message }); }
-        paintPeople();
+        if (!closed) paintPeople();
       }
-      busy = false; FW.mine = null; fwMine().catch(() => {});
-      toast(okN === chosen.size ? `✓ נשלחו ${okN}` : `נשלחו ${okN} מתוך ${chosen.size}. אפשר לראות את הסיבה ליד כל מורה`, okN !== chosen.size);
-      if (!many && okN) close(); else { send.disabled = true; send.textContent = "הסתיים"; shut.textContent = "סגירה"; }
+      busy = false; chip.remove(); FW.mine = null; fwMine().catch(() => {});
+      toast(okN === todo.length ? (todo.length === 1 ? "✓ התזכורת נשלחה" : `✓ נשלחו ${okN} הודעות`) : `נשלחו ${okN} מתוך ${todo.length}. ${todo.length === 1 ? [...status.values()][0].msg : "הסיבה מופיעה ליד כל מורה"}`, okN !== todo.length);
+      if (closed) return;
+      if (!many && okN) close(); else { send.replaceChildren("הסתיים"); send.disabled = true; shut.textContent = "סגירה"; }
     };
     send.addEventListener("click", () => {
       if (!many) return go();
@@ -3236,7 +3246,7 @@
         list, field("נושא", subject), field("תוכן", text), field("חתימה", signature)),
       h("div.rm-foot", null, send, shut)));
     document.body.append(veil);
-    fwMine().then(m => { if (!busy) { M = m; paintTpl(); useTpl(); } }).catch(() => {});
+    fwMine().then(m => { if (!busy && !closed) { M = m; paintTpl(); useTpl(); } }).catch(() => {});
   }
   const rdRemind = (teacher, missing) => rmDialog([{ teacher, missing }]);
 
