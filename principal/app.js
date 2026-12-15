@@ -3402,11 +3402,12 @@
   // ── the messages the principal sent from here ──
   const snMark = x => x.status === "unclear" ? h("span.sn-badge", null, "לא ברור אם נשלחה") : null;
   const snWhen = x => `${rdLong(x.d)}${x.at ? " · " + x.at : ""}`;
-  function snRow(x, onDelete) {
+  /** One message. pick = { has(id), set(id, on) } adds the tick box of a list that can be cleaned up. */
+  function snRow(x, pick) {
+    const box = pick && x.id ? h("input", { type: "checkbox", "aria-label": "בחירת ההודעה", checked: pick.has(x.id), on: { click: e => e.stopPropagation(), change: e => pick.set(x.id, e.target.checked) } }) : null;
     return h("details.sn-row", null,
-      h("summary", null, h("span.sn-when", null, snWhen(x)), h("b", null, x.T), h("span.sn-subj", null, x.subject), snMark(x)),
-      h("div.sn-body", null, x.text ? x.text : h("span.muted", null, "התוכן לא נשמר (הודעה שנשלחה לפני שהמעקב התחיל)")),
-      onDelete && x.id ? h("div.sn-foot", null, h("button.btn.ghost.small", { type: "button", on: { click: () => onDelete(x) } }, "מחיקה מהרשימה")) : null);
+      h("summary", null, box, h("span.sn-when", null, snWhen(x)), h("b", null, x.T), h("span.sn-subj", null, x.subject), snMark(x)),
+      h("div.sn-body", null, x.text ? x.text : h("span.muted", null, "התוכן לא נשמר (הודעה שנשלחה לפני שהמעקב התחיל)")));
   }
   const snWeek = d => { const x = parseISO(d); x.setDate(x.getDate() - x.getDay()); return pxIso(x); };
   const snGroupKey = (x, by) => by === "week" ? snWeek(x.d) : x.d.slice(0, 7);
@@ -3420,15 +3421,22 @@
         () => rows.map(x => ({ "תאריך": x.d, "שעה": x.at || "", "מורה": x.t, "נושא": x.subject, "תוכן": x.text || "", "מצב": x.status === "unclear" ? "לא ברור אם נשלחה" : "נשלחה" })))];
       if (!rows.length) return [...top, h("div.empty-state", null, "לא נשלחו הודעות בתקופה ובסינון שנבחרו")];
       const unclear = rows.filter(x => x.status === "unclear").length;
-      const del = x => pxConfirm("למחוק את ההודעה מהרשימה? היא תישאר בסמארט סקול", async () => {
-        try { await fwSet({ act: "delsent", id: x.id }); toast("✓ נמחקה מהרשימה"); reload(); } catch (e) { toast(e.message, true); }
-      }, "מחיקה");
-      const list = l => h("div.sn-list", null, l.map(x => snRow(x, del)));
+      const chosen = (S.pick = S.pick || new Set());
+      const ids = rows.map(x => x.id).filter(Boolean);
+      for (const id of [...chosen]) if (!ids.includes(id)) chosen.delete(id);
+      const pick = { has: id => chosen.has(id), set: (id, on) => { on ? chosen.add(id) : chosen.delete(id); redraw(true); } };
+      const list = l => h("div.sn-list", null, l.map(x => snRow(x, pick)));
+      const all = h("input", { type: "checkbox", "aria-label": "בחירת כל ההודעות", checked: ids.length && chosen.size === ids.length,
+        on: { change: e => { chosen.clear(); if (e.target.checked) ids.forEach(i => chosen.add(i)); redraw(); } } });
+      const erase = h("button.btn.ghost.small", { type: "button", disabled: !chosen.size, on: { click: () => pxConfirm(`למחוק ${chosen.size === 1 ? "הודעה אחת" : chosen.size + " הודעות"} מהרשימה? הן יישארו בסמארט סקול`, async () => {
+        try { await fwSet({ act: "delsent", ids: [...chosen] }); chosen.clear(); toast("✓ נמחקו מהרשימה"); reload(); } catch (e) { toast(e.message, true); }
+      }, "מחיקה") } }, "מחיקת הנבחרות");
       const sw = h("div.rd-line", null, h("span.rd-span", null, "קיבוץ:"), rdChips([["none", "ללא"], ["week", "לפי שבוע"], ["month", "לפי חודש"]], grp, k => { S.grp = k; redraw(); }));
+      const bulk = h("div.sn-bulk", null, h("label", null, all, " בחירת הכול"), h("span.muted", null, chosen.size ? `נבחרו ${chosen.size}` : ""), erase);
       const body = grp === "none"
         ? rdCard("ההודעות", String(rows.length), sortable("sent-list", rows, [["תאריך", x => x.d + (x.at || "")], ["מורה", x => x.t], ["נושא", x => x.subject]], list, [0, -1]))
         : rdGroup(rows.slice().sort((x, y) => (y.d + (y.at || "")).localeCompare(x.d + (x.at || ""))), x => snGroupKey(x, grp)).map(([k, l]) => rdCard(snGroupTitle(k, grp), String(l.length), list(l)));
-      return [...top, sw,
+      return [...top, sw, bulk,
         h("div.rd-kpis.tt-mini", null, rdKpi(rows.length, "הודעות"), rdKpi(new Set(rows.map(x => x.t)).size, "מורים"), unclear ? rdKpi(unclear, "לא ברור אם נשלחו", null, "warn") : null),
         ...(Array.isArray(body) ? body : [body])];
     });

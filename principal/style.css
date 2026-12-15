@@ -1811,3 +1811,6 @@ button.fw-tile { cursor: pointer; } button.fw-tile:hover, button.fw-tile:focus-v
 .sn-badge { color: #b4540a; background: #fdecd2; border-radius: 999px; padding: 1px 9px; font-size: .8em; }
 .sn-body { padding: 4px 14px 12px; white-space: pre-wrap; line-height: 1.6; border-top: 1px solid var(--line, #e3e6ee); }
 .sn-foot{padding:0 14px 12px}
+.sn-bulk { display: flex; align-items: center; gap: 12px; padding: 4px 2px 8px; }
+.sn-bulk label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.sn-row summary input[type=checkbox] { width: 18px; height: 18px; flex: none; align-self: center; cursor: pointer; }
