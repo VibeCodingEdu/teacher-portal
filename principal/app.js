@@ -3402,23 +3402,35 @@
   // ── the messages the principal sent from here ──
   const snMark = x => x.status === "unclear" ? h("span.sn-badge", null, "לא ברור אם נשלחה") : null;
   const snWhen = x => `${rdLong(x.d)}${x.at ? " · " + x.at : ""}`;
-  function snRow(x) {
+  function snRow(x, onDelete) {
     return h("details.sn-row", null,
       h("summary", null, h("span.sn-when", null, snWhen(x)), h("b", null, x.T), h("span.sn-subj", null, x.subject), snMark(x)),
-      h("div.sn-body", null, x.text ? x.text : h("span.muted", null, "התוכן לא נשמר (הודעה שנשלחה לפני שהמעקב התחיל)")));
+      h("div.sn-body", null, x.text ? x.text : h("span.muted", null, "התוכן לא נשמר (הודעה שנשלחה לפני שהמעקב התחיל)")),
+      onDelete && x.id ? h("div.sn-foot", null, h("button.btn.ghost.small", { type: "button", on: { click: () => onDelete(x) } }, "מחיקה מהרשימה")) : null);
   }
+  const snWeek = d => { const x = parseISO(d); x.setDate(x.getDate() - x.getDay()); return pxIso(x); };
+  const snGroupKey = (x, by) => by === "week" ? snWeek(x.d) : x.d.slice(0, 7);
+  const snGroupTitle = (k, by) => { if (by === "week") return `שבוע של ${rdLong(k)}`; return `${parseISO(k + "-15").toLocaleDateString("he-IL", { month: "long", year: "numeric" })}`; };
   function loadSent() {
     const load = ([a, b]) => fwMine().then(M => ({ rows: (M.sent || []).filter(x => x.d >= a && x.d <= b).map(x => ({ ...x, T: x.t })) }));
     rdScreen("sent", "קורא את ההודעות שנשלחו…", load, (D, redraw, reload) => {
-      const S = RD.sent;
+      const S = RD.sent, grp = S.grp || "none";
       const rows = D.rows.filter(x => rdMatch(S, x));
       const top = [rdBar("sent", RD_PERIODS.filter(p => p[0] !== "today"), [["T", "כל המורים"]], D.rows, redraw, reload,
         () => rows.map(x => ({ "תאריך": x.d, "שעה": x.at || "", "מורה": x.t, "נושא": x.subject, "תוכן": x.text || "", "מצב": x.status === "unclear" ? "לא ברור אם נשלחה" : "נשלחה" })))];
       if (!rows.length) return [...top, h("div.empty-state", null, "לא נשלחו הודעות בתקופה ובסינון שנבחרו")];
       const unclear = rows.filter(x => x.status === "unclear").length;
-      return [...top,
+      const del = x => pxConfirm("למחוק את ההודעה מהרשימה? היא תישאר בסמארט סקול", async () => {
+        try { await fwSet({ act: "delsent", id: x.id }); toast("✓ נמחקה מהרשימה"); reload(); } catch (e) { toast(e.message, true); }
+      }, "מחיקה");
+      const list = l => h("div.sn-list", null, l.map(x => snRow(x, del)));
+      const sw = h("div.rd-line", null, h("span.rd-span", null, "קיבוץ:"), rdChips([["none", "ללא"], ["week", "לפי שבוע"], ["month", "לפי חודש"]], grp, k => { S.grp = k; redraw(); }));
+      const body = grp === "none"
+        ? rdCard("ההודעות", String(rows.length), sortable("sent-list", rows, [["תאריך", x => x.d + (x.at || "")], ["מורה", x => x.t], ["נושא", x => x.subject]], list, [0, -1]))
+        : rdGroup(rows.slice().sort((x, y) => (y.d + (y.at || "")).localeCompare(x.d + (x.at || ""))), x => snGroupKey(x, grp)).map(([k, l]) => rdCard(snGroupTitle(k, grp), String(l.length), list(l)));
+      return [...top, sw,
         h("div.rd-kpis.tt-mini", null, rdKpi(rows.length, "הודעות"), rdKpi(new Set(rows.map(x => x.t)).size, "מורים"), unclear ? rdKpi(unclear, "לא ברור אם נשלחו", null, "warn") : null),
-        rdCard("ההודעות", String(rows.length), sortable("sent-list", rows, [["תאריך", x => x.d + (x.at || "")], ["מורה", x => x.t], ["נושא", x => x.subject]], list => h("div.sn-list", null, list.map(snRow)), [0, -1]))];
+        ...(Array.isArray(body) ? body : [body])];
     });
   }
   // ── what the principal chose to see (saved on the bot, with the other settings) ──
