@@ -1814,3 +1814,12 @@ button.fw-tile { cursor: pointer; } button.fw-tile:hover, button.fw-tile:focus-v
 .sn-bulk { display: flex; align-items: center; gap: 12px; padding: 4px 2px 8px; }
 .sn-bulk label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .sn-row summary input[type=checkbox] { width: 18px; height: 18px; flex: none; align-self: center; cursor: pointer; }
+.rm-tpl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rm-tplsave { display: flex; gap: 8px; }
+.rm-tplsave input { flex: 1; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.rm-people { height: min(210px, 30vh); align-content: start; display: grid; gap: 4px; max-height: 200px; overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 12px; }
+.rm-person { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 6px; border-radius: 8px; }
+.rm-person.warn { background: #fdf3e0; }
+.rm-person .ok { color: #1a7f45; } .rm-person .bad { color: #b3261e; }
+.rm-seen { color: #5b6478; }
+.rm-cell { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }

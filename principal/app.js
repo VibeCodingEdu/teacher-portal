@@ -3148,39 +3148,103 @@
       S.per === "custom" ? dateRange({ from: S.from, to: S.to, cls: "rd-dates", labels: ["מ־", "עד"], onApply: (x, y) => { S.from = x; S.to = y; changed(); } }) : h("span.rd-span", null, rdSpanName(S)));
   }
 
-  /** The reminder to one teacher: the manager reads and edits everything, and only the button here sends it. */
-  function rdRemind(teacher, missing) {
-    const lines = missing.slice().sort((x, y) => x.d.localeCompare(y.d) || x.h - y.h).map(x => `• ${rdLong(x.d)} · שעה ${x.h} · ${[x.c, x.m].filter(Boolean).join(" · ")}`);
+  // ── reminders: one teacher or many, from a template the manager can edit and keep ──
+  const RM_BUILTIN = [
+    { id: "b1", name: "תזכורת רגילה", subject: "תזכורת: דוחות שיעור שלא מולאו", text: "שלום {שם},\n\nאלה דוחות השיעור שעדיין לא מולאו:\n{רשימה}\n\nתודה" },
+    { id: "b2", name: "תזכורת שנייה", subject: "תזכורת שנייה: דוחות שיעור שלא מולאו", text: "שלום {שם},\n\nזו תזכורת נוספת. דוחות השיעור הבאים עדיין לא מולאו:\n{רשימה}\n\nאודה להשלמתם בהקדם." },
+    { id: "b3", name: "בקשה לשיחה", subject: "בקשה לשיחה בנושא דוחות שיעור", text: "שלום {שם},\n\nאשמח לשוחח איתך בנוגע לדוחות שיעור שלא מולאו:\n{רשימה}\n\nנא ליצור איתי קשר." },
+  ];
+  const rmLines = missing => missing.slice().sort((x, y) => x.d.localeCompare(y.d) || x.h - y.h).map(x => `• ${rdLong(x.d)} · שעה ${x.h} · ${[x.c, x.m].filter(Boolean).join(" · ")}`).join("\n");
+  const rmFill = (text, teacher, missing) => text.split("{שם}").join(teacher).split("{רשימה}").join(rmLines(missing));
+  const rmDays = iso => Math.round((new Date(pxIso(new Date())) - parseISO(iso)) / 864e5);
+  /** teacher -> the last reminder that really went out (lines from before the fix hold no text and did not). */
+  const rmLast = M => { const m = {}; for (const x of (M && M.sent) || []) if (x.text && x.status !== "unclear" && (!m[x.t] || (x.d + (x.at || "")) >= (m[x.t].d + (m[x.t].at || "")))) m[x.t] = x; return m; };
+  const rmSeen = x => x ? `תזכורת אחרונה: ${rdShort(x.d)} · ${dm(x.d)}` : "";
+  /** Who is addressed: [{ teacher, missing }]. One entry = the old single reminder; several = everyone who is missing a report. */
+  function rmDialog(targets) {
+    const many = targets.length > 1;
     let sign = ""; try { sign = (localStorage.getItem("px_sign") || "").replace(/טסטר/g, "ניר צוקרמן, מנהל"); } catch (e) { /* private mode */ }
-    const subject = h("input", { type: "text", value: "תזכורת: דוחות שיעור שלא מולאו", maxlength: 120 });
-    const text = h("textarea", { rows: 10 }); text.value = `שלום ${teacher},\n\nאלה דוחות השיעור שעדיין לא מולאו:\n${lines.join("\n")}\n\nתודה`;
+    let M = FW.mine || { sent: [], templates: [] };
+    const last = rmLast(M);
+    const recent = t => last[t.teacher] && rmDays(last[t.teacher].d) <= 7;
+    const chosen = new Set(targets.filter(t => !recent(t)).map(t => t.teacher));
+    if (!many) chosen.add(targets[0].teacher);
+    const tpls = () => [...RM_BUILTIN, ...(M.templates || [])];
+    const subject = h("input", { type: "text", maxlength: 120 });
+    const text = h("textarea", { rows: many ? 8 : 10 });
     const signature = h("textarea", { rows: 3 }); signature.value = sign || "בברכה,\nניר צוקרמן, מנהל";
-    const veil = h("div.smx-veil", { role: "dialog", "aria-modal": "true", "aria-label": "תזכורת למורה" });
+    const pickTpl = h("select.smx-sel", { "aria-label": "תבנית", on: { change: () => useTpl() } });
+    let tplId = "b1";
+    const paintTpl = () => { pickTpl.replaceChildren(...tpls().map(t => h("option", { value: t.id, selected: t.id === tplId }, t.name))); };
+    const useTpl = () => {
+      tplId = pickTpl.value; const t = tpls().find(x => x.id === tplId) || RM_BUILTIN[0];
+      subject.value = t.subject; text.value = many ? t.text : rmFill(t.text, targets[0].teacher, targets[0].missing);
+      del.classList.toggle("hidden", !(M.templates || []).some(x => x.id === tplId));
+    };
+    const del = h("button.btn.ghost.small.hidden", { type: "button", on: { click: () => pxConfirm("למחוק את התבנית?", async () => {
+      try { M = await fwSet({ act: "tplDel", id: tplId }); tplId = "b1"; paintTpl(); useTpl(); toast("✓ התבנית נמחקה"); } catch (e) { toast(e.message, true); } }, "מחיקה") } }, "מחיקת תבנית");
+    const tplName = h("input", { type: "text", maxlength: 40, placeholder: "שם התבנית" });
+    const saveRow = h("div.rm-tplsave.hidden", null, tplName, h("button.btn.small", { type: "button", on: { click: async () => {
+      let body = text.value;       // a message written for one teacher is kept as a template again
+      if (!many) { body = body.split(targets[0].teacher).join("{שם}"); const l = rmLines(targets[0].missing); if (l) body = body.split(l).join("{רשימה}"); }
+      try { M = await fwSet({ act: "tplSave", name: tplName.value, subject: subject.value, text: body }); tplId = M.templates[M.templates.length - 1].id; paintTpl(); useTpl(); saveRow.classList.add("hidden"); toast("✓ התבנית נשמרה"); } catch (e) { toast(e.message, true); } } } }, "שמירה"));
+    const veil = h("div.smx-veil", { role: "dialog", "aria-modal": "true", "aria-label": many ? "תזכורות למורים" : "תזכורת למורה" });
     const close = () => { document.removeEventListener("keydown", onKey); veil.remove(); };
     const onKey = e => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", onKey);
-    const send = h("button.btn", { type: "button", on: { click: async () => {
+    const status = new Map();
+    const list = h("div.rm-people");
+    const send = h("button.btn", { type: "button" });
+    const paintPeople = () => {
+      list.replaceChildren(...targets.map(t => {
+        const st = status.get(t.teacher), when = last[t.teacher];
+        const box = h("input", { type: "checkbox", checked: chosen.has(t.teacher), disabled: !many || !!st, "aria-label": t.teacher, on: { change: e => { e.target.checked ? chosen.add(t.teacher) : chosen.delete(t.teacher); paintPeople(); } } });
+        return h("label.rm-person" + (recent(t) ? ".warn" : ""), null, many ? box : null, h("b", null, t.teacher), h("small", null, `${t.missing.length} דוחות`),
+          st ? h("span." + (st.ok ? "ok" : "bad"), null, st.ok ? "✓ נשלחה" : st.msg) : when ? h("small.rm-seen", null, (recent(t) ? "⚠ " : "") + rmSeen(when)) : null);
+      }));
+      send.textContent = many ? `שליחה ל־${chosen.size} מורים` : "שליחה"; send.disabled = !chosen.size;
+    };
+    let busy = false;
+    const go = async () => {
       if (!subject.value.trim() || !text.value.trim()) return toast("צריך למלא נושא ותוכן", true);
-      send.disabled = true;
-      try {
-        try { localStorage.setItem("px_sign", signature.value); } catch (e) { /* private mode */ }
-        await api("/api/remind", { method: "POST", body: { teacher, subject: subject.value.trim(), text: `${text.value.trim()}\n\n${signature.value.trim()}` } });
-        close(); toast("✓ התזכורת נשלחה");
-      } catch (err) { send.disabled = false; toast(err.message, true); }
-    } } }, "שליחה");
+      busy = true; send.disabled = true;
+      try { localStorage.setItem("px_sign", signature.value); } catch (e) { /* private mode */ }
+      let okN = 0;
+      for (const t of targets.filter(x => chosen.has(x.teacher))) {
+        try {
+          const body = many ? rmFill(text.value, t.teacher, t.missing) : text.value;
+          await api("/api/remind", { method: "POST", body: { teacher: t.teacher, subject: subject.value.trim(), text: `${body.trim()}\n\n${signature.value.trim()}` } });
+          status.set(t.teacher, { ok: true }); okN++;
+        } catch (err) { status.set(t.teacher, { ok: false, msg: err.message }); }
+        paintPeople();
+      }
+      busy = false; FW.mine = null; fwMine().catch(() => {});
+      toast(okN === chosen.size ? `✓ נשלחו ${okN}` : `נשלחו ${okN} מתוך ${chosen.size}. אפשר לראות את הסיבה ליד כל מורה`, okN !== chosen.size);
+      if (!many && okN) close(); else { send.disabled = true; send.textContent = "הסתיים"; shut.textContent = "סגירה"; }
+    };
+    send.addEventListener("click", () => {
+      if (!many) return go();
+      pxConfirm(`לשלוח ${chosen.size} הודעות, כל אחת למורה אחר?`, go, "שליחה");
+    });
+    const shut = h("button.btn.ghost", { type: "button", on: { click: close } }, "ביטול");
     const field = (label, el) => h("label.rm-field", null, h("span", null, label), el);
+    paintTpl(); useTpl(); paintPeople();
     veil.append(h("div.smx-box.rm-box", null,
-      h("div.smx-top", null, h("div", null, h("h2", null, "תזכורת למורה"), h("p", null, `אל: ${teacher} · במייל · בשם ״מנהל״`))),
-      h("div.rm-body", null, field("נושא", subject), field("תוכן", text), field("חתימה", signature)),
-      h("div.rm-foot", null, send, h("button.btn.ghost", { type: "button", on: { click: close } }, "ביטול"))));
+      h("div.smx-top", null, h("div", null, h("h2", null, many ? "תזכורת לכל מי שחסרים לו דוחות" : "תזכורת למורה"), h("p", null, many ? `${targets.length} מורים · במייל · בשם ״מנהל״` : `אל: ${targets[0].teacher} · במייל · בשם ״מנהל״`))),
+      h("div.rm-body", null, h("div.rm-tpl", null, h("span", null, "תבנית"), pickTpl, del, h("button.btn.ghost.small", { type: "button", on: { click: () => saveRow.classList.toggle("hidden") } }, "שמירה כתבנית")), saveRow,
+        many ? h("p.muted", null, "המורים שקיבלו תזכורת בשבוע האחרון לא מסומנים. {שם} ו־{רשימה} יוחלפו בנתוני כל מורה.") : null,
+        list, field("נושא", subject), field("תוכן", text), field("חתימה", signature)),
+      h("div.rm-foot", null, send, shut)));
     document.body.append(veil);
+    fwMine().then(m => { if (!busy) { M = m; paintTpl(); useTpl(); } }).catch(() => {});
   }
+  const rdRemind = (teacher, missing) => rmDialog([{ teacher, missing }]);
 
   // ── diary reporting ──
   function loadFill() {
     const load = ([a, b]) => { const p = rdPrev(RD.fill);
-      return Promise.all([rdGet("fill", a, b), p ? rdGet("fill", p[0], p[1]).catch(() => null) : null, pxPrefs().catch(() => null)])
-        .then(([D, P]) => ({ lessons: D.lessons.map(x => ({ ...x, c: plainCls(x.c), T: x.t })), skipped: D.skipped, canRemind: !!D.canRemind, prev: P && P.lessons.map(x => ({ ...x, c: plainCls(x.c), T: x.t })) })); };
+      return Promise.all([rdGet("fill", a, b), p ? rdGet("fill", p[0], p[1]).catch(() => null) : null, pxPrefs().catch(() => null), fwMine().catch(() => null)])
+        .then(([D, P, , M]) => ({ last: rmLast(M),  lessons: D.lessons.map(x => ({ ...x, c: plainCls(x.c), T: x.t })), skipped: D.skipped, canRemind: !!D.canRemind, prev: P && P.lessons.map(x => ({ ...x, c: plainCls(x.c), T: x.t })) })); };
     rdScreen("fill", "קורא את דוחות השיעור…", load, (D, redraw, reload) => {
       const S = RD.fill;
       const rows = D.lessons.filter(x => rdMatch(S, x));
@@ -3194,9 +3258,11 @@
       const long = new Set(rows.map(x => x.d)).size > 31;
       const wk = iso => { const d = parseISO(iso); d.setDate(d.getDate() - d.getDay()); return pxIso(d); };
       const days = rdGroup(rows, x => long ? wk(x.d) : x.d).sort((x, y) => x[0].localeCompare(y[0]));
+      const need = teachers.map(([t, l]) => ({ teacher: t, missing: l.filter(x => !x.ok) })).filter(x => x.missing.length && x.teacher).sort((x, y) => rdHe(x.teacher, y.teacher));
       return [
         rdBar("fill", RD_PERIODS, [["T", "כל המורים"], ["c", "כל הכיתות"], ["m", "כל המקצועות"]], D.lessons, redraw, reload,
           () => rows.map(x => ({ "תאריך": x.d, "שעה": x.h, "מורה": x.t, "כיתה": x.c, "מקצוע": x.m, "דוח מולא": x.ok ? "כן" : "לא" }))),
+        D.canRemind && need.length ? h("div.rd-line", null, h("button.btn.small", { type: "button", on: { click: () => rmDialog(need) } }, `תזכורת לכל החסרים (${need.length})`)) : null,
         h("div.rd-kpis", null,
           rdKpi(rows.length ? p + "%" : "–", "אחוז מילוי", rows.length ? rdWas(was, was && was.length ? rdPct(wd, was.length) + "%" : "–") : "אין שיעורים", rows.length ? rdTone(p) : ""),
           rdKpi(rows.length, "שיעורים במערכת", rdWas(was, was?.length)),
@@ -3214,7 +3280,7 @@
             { t: "מולאו", num: true, get: r => r.done },
             { t: "סה״כ שיעורים", num: true, get: r => r.all },
           ].filter(c => uiOn("fill.col|" + c.t)).concat(D.canRemind && S.by === "t" ? [{ t: "תזכורת", num: true, get: r => r.miss,
-            show: r => r.miss ? h("button.btn.ghost.small.rm-open", { type: "button", on: { click: e => { e.stopPropagation(); rdRemind(r.name, r.l.filter(x => !x.ok)); }, keydown: e => e.stopPropagation() } }, "שליחת תזכורת") : "" }] : []), table, r => r.miss ? h("div", null, h("b", null, "הדוחות שלא מולאו:"), rdList(r.l.filter(x => !x.ok).sort((x, y) => y.d.localeCompare(x.d) || x.h - y.h)
+            show: r => r.miss ? h("span.rm-cell", null, h("button.btn.ghost.small.rm-open", { type: "button", on: { click: e => { e.stopPropagation(); rdRemind(r.name, r.l.filter(x => !x.ok)); }, keydown: e => e.stopPropagation() } }, "שליחת תזכורת"), D.last[r.name] ? h("small.rm-seen", null, `נשלחה ${rdShort(D.last[r.name].d)}`) : null) : "" }] : []), table, r => r.miss ? h("div", null, h("b", null, "הדוחות שלא מולאו:"), rdList(r.l.filter(x => !x.ok).sort((x, y) => y.d.localeCompare(x.d) || x.h - y.h)
             .map(x => `${rdLong(x.d)} · שעה ${x.h} · ${[x.t, x.c, x.m].filter(v => v && v !== r.name).join(" · ")}`)), fwOpenBtn(S.by, r.name)) : h("div", null, h("div.muted", null, "כל הדוחות מולאו"), fwOpenBtn(S.by, r.name)), redraw),
           D.skipped.length ? h("p.rd-foot", null, `${D.skipped.length} ימים לא נספרו (אין לימודים, או שאף מורה לא מילא): ${D.skipped.slice(-8).map(rdShort).join(", ")}${D.skipped.length > 8 ? "…" : ""}`) : null),
       ];
@@ -3432,7 +3498,9 @@
         try { await fwSet({ act: "delsent", ids: [...chosen] }); chosen.clear(); toast("✓ נמחקו מהרשימה"); reload(); } catch (e) { toast(e.message, true); }
       }, "מחיקה") } }, "מחיקת הנבחרות");
       const sw = h("div.rd-line", null, h("span.rd-span", null, "קיבוץ:"), rdChips([["none", "ללא"], ["week", "לפי שבוע"], ["month", "לפי חודש"]], grp, k => { S.grp = k; redraw(); }));
-      const bulk = h("div.sn-bulk", null, h("label", null, all, " בחירת הכול"), h("span.muted", null, chosen.size ? `נבחרו ${chosen.size}` : ""), erase);
+      const old = rows.filter(x => x.id && !x.text);     // written before the list kept the text: they went out through the broken form
+      const pickOld = old.length ? h("button.btn.ghost.small", { type: "button", on: { click: () => { chosen.clear(); old.forEach(x => chosen.add(x.id)); redraw(); } } }, `בחירת הודעות ישנות ללא תוכן (${old.length})`) : null;
+      const bulk = h("div.sn-bulk", null, h("label", null, all, " בחירת הכול"), h("span.muted", null, chosen.size ? `נבחרו ${chosen.size}` : ""), pickOld, erase);
       const body = grp === "none"
         ? rdCard("ההודעות", String(rows.length), sortable("sent-list", rows, [["תאריך", x => x.d + (x.at || "")], ["מורה", x => x.t], ["נושא", x => x.subject]], list, [0, -1]))
         : rdGroup(rows.slice().sort((x, y) => (y.d + (y.at || "")).localeCompare(x.d + (x.at || ""))), x => snGroupKey(x, grp)).map(([k, l]) => rdCard(snGroupTitle(k, grp), String(l.length), list(l)));
