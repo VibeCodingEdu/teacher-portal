@@ -3151,10 +3151,10 @@
   /** The reminder to one teacher: the manager reads and edits everything, and only the button here sends it. */
   function rdRemind(teacher, missing) {
     const lines = missing.slice().sort((x, y) => x.d.localeCompare(y.d) || x.h - y.h).map(x => `• ${rdLong(x.d)} · שעה ${x.h} · ${[x.c, x.m].filter(Boolean).join(" · ")}`);
-    let sign = ""; try { sign = localStorage.getItem("px_sign") || ""; } catch (e) { /* private mode */ }
+    let sign = ""; try { sign = (localStorage.getItem("px_sign") || "").replace(/טסטר/g, "ניר צוקרמן, מנהל"); } catch (e) { /* private mode */ }
     const subject = h("input", { type: "text", value: "תזכורת: דוחות שיעור שלא מולאו", maxlength: 120 });
     const text = h("textarea", { rows: 10 }); text.value = `שלום ${teacher},\n\nאלה דוחות השיעור שעדיין לא מולאו:\n${lines.join("\n")}\n\nתודה`;
-    const signature = h("textarea", { rows: 3 }); signature.value = sign || "בברכה,\nמנהל";
+    const signature = h("textarea", { rows: 3 }); signature.value = sign || "בברכה,\nניר צוקרמן, מנהל";
     const veil = h("div.smx-veil", { role: "dialog", "aria-modal": "true", "aria-label": "תזכורת למורה" });
     const close = () => { document.removeEventListener("keydown", onKey); veil.remove(); };
     const onKey = e => { if (e.key === "Escape") close(); };
@@ -3435,6 +3435,7 @@
     fill: ["מספרים", "אחוז מילוי לאורך זמן", "דוחות שלא מולאו לפי כיתה", "פירוט"],
     att: ["מספרים", "חיסורים ואיחורים לאורך זמן", "אירועים לפי כיתה", "לפי שעה ביום", "לפי סוג אירוע", "פירוט"],
     taught: ["מספרים"],
+    sent: [],
   };
   const PX_COLS = { fill: ["לא מולאו", "מולאו", "סה״כ שיעורים"], att: ["איחורים", "הפרעות", "אחר", "חיזוקים"] };
   const PX_SCREENS = [["today", "היום"], ...PX_TABS];
