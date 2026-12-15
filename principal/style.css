@@ -1828,3 +1828,7 @@ button.fw-tile { cursor: pointer; } button.fw-tile:hover, button.fw-tile:focus-v
 .rm-chip { position: fixed; z-index: 90; inset-inline: 0; bottom: calc(96px + env(safe-area-inset-bottom)); margin-inline: auto; width: max-content; max-width: 92vw; padding: 10px 16px; border-radius: 999px; background: #1f3a8a; color: #fff; box-shadow: 0 6px 24px rgba(20,30,80,.3); font-size: 14px; display: flex; align-items: center; }
 .rm-chip .rm-spin { border-color: #fff; border-top-color: transparent; }
 @media (prefers-reduced-motion: reduce) { .rm-spin { animation-duration: 2.4s; } }
+.smx-veil.rm-out { animation: rm-fade .25s ease forwards; pointer-events: none; }
+.smx-veil.rm-out .smx-box { animation: rm-shrink .25s ease forwards; }
+@keyframes rm-fade { to { opacity: 0; } }
+@keyframes rm-shrink { to { transform: scale(.94) translateY(12px); } }

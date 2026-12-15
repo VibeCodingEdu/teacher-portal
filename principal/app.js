@@ -3212,25 +3212,22 @@
       try { localStorage.setItem("px_sign", signature.value); } catch (e) { /* private mode */ }
       const todo = targets.filter(x => chosen.has(x.teacher)), subj = subject.value.trim(), tail = signature.value.trim();
       const draft = text.value;
-      const chipText = h("span");
-      const chip = h("div.rm-chip", { role: "status", "aria-live": "polite" }, h("i.rm-spin"), chipText);
+      const chip = h("div.rm-chip", { role: "status", "aria-live": "polite" }, h("i.rm-spin"), h("span", null, todo.length === 1 ? "שולח תזכורת…" : "שולח תזכורות…"));
       document.body.append(chip);
-      shut.textContent = "סגירה · השליחה ממשיכה ברקע";
-      let okN = 0, n = 0;
+      veil.classList.add("rm-out"); closed = true;            // the window leaves by itself; the sending goes on behind it
+      document.removeEventListener("keydown", onKey); setTimeout(() => veil.remove(), 260);
+      let okN = 0;
+      const failed = [];
       for (const t of todo) {
-        n++;
-        const line = `שולח ${n} מתוך ${todo.length}…`; chipText.textContent = `${line} ${t.teacher}`; send.replaceChildren(h("i.rm-spin"), line);
         try {
           const body = many ? rmFill(draft, t.teacher, t.missing) : draft;
           await api("/api/remind", { method: "POST", body: { teacher: t.teacher, subject: subj, text: `${body.trim()}\n\n${tail}` } });
-          status.set(t.teacher, { ok: true }); okN++;
-        } catch (err) { status.set(t.teacher, { ok: false, msg: err.message }); }
-        if (!closed) paintPeople();
+          okN++;
+        } catch (err) { failed.push(`${t.teacher}: ${err.message}`); }
       }
       busy = false; chip.remove(); FW.mine = null; fwMine().catch(() => {});
-      toast(okN === todo.length ? (todo.length === 1 ? "✓ התזכורת נשלחה" : `✓ נשלחו ${okN} הודעות`) : `נשלחו ${okN} מתוך ${todo.length}. ${todo.length === 1 ? [...status.values()][0].msg : "הסיבה מופיעה ליד כל מורה"}`, okN !== todo.length);
-      if (closed) return;
-      if (!many && okN) close(); else { send.replaceChildren("הסתיים"); send.disabled = true; shut.textContent = "סגירה"; }
+      if (!failed.length) toast(todo.length === 1 ? "✓ התזכורת נשלחה" : `✓ נשלחו ${okN} הודעות`);
+      else toast(`${okN ? `נשלחו ${okN}. ` : ""}לא נשלחו: ${failed.join(" · ")}`, true);
     };
     send.addEventListener("click", () => {
       if (!many) return go();
