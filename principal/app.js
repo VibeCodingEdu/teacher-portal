@@ -2969,7 +2969,7 @@
         ...PX_GROUPS.map(([title, keys]) => { const have = keys.filter(k => PX.limits[k]);
           return have.length ? h("section.rd-card", null, h("header", null, h("h3", null, title)), have.includes("fillGood") ? legend : null, have.includes("teacherDays") ? period : null, have.map(row)) : null; }).filter(Boolean),
         ...controls);
-    } catch (err) { out.replaceChildren(h("div.empty-state", null, err.message)); }
+    } catch (err) { console.error(err); out.replaceChildren(h("div.empty-state", null, err.message, h("small", { dir: "ltr" }, " " + String(err.stack || "").split("\n").slice(1, 3).map(x => x.trim().replace(/^at /, "").slice(0, 120)).join(" | ")))); }
   }
   // ── the three school dashboards (read-only): diary reporting, lesson events, what was taught ──
   const RD = {
